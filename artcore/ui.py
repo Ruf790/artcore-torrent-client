@@ -3718,7 +3718,6 @@ class TorrentEditorDialog(QDialog):
         self.tf = None
         self.suggested = suggested
         self._loading = False
-        self._dirty = False
         self.setWindowTitle(t("te_title"))
         self.setMinimumWidth(680)
         outer = QVBoxLayout(self)
@@ -3877,13 +3876,23 @@ class TorrentEditorDialog(QDialog):
         self.source.setText(tf.source)
         self.private.setChecked(tf.private)
         self._loading = False
-        self._dirty = False
+        self._snap = self._snapshot()             # what was loaded: «changed» = different from this
         self._enable(True)
         self.save_btn.setEnabled(bool(path))
         self.file_lbl.setText(f"<b>{html.escape(os.path.basename(path))}</b><br>"
                               f"<span style='color:{C['secondary']}'>{html.escape(os.path.dirname(path))}</span>"
                               if path else f"<b>{html.escape(self.suggested or tf.name)}</b> — {t('te_from_client')}")
         self._sync()
+
+    def _snapshot(self) -> tuple:
+        return (self.trackers.toPlainText().strip(), self.seeds.toPlainText().strip(),
+                self.comment.toPlainText().strip(), self.creator.text().strip(), self.date_on.isChecked(),
+                int(self.date.dateTime().toSecsSinceEpoch()) if self.date_on.isChecked() else 0,
+                self.name.text().strip(), self.source.text().strip(), self.private.isChecked())
+
+    @property
+    def _dirty(self) -> bool:
+        return self.tf is not None and getattr(self, "_snap", None) is not None and self._snapshot() != self._snap
 
     # live state
     def _sync(self, *_):
@@ -3900,7 +3909,7 @@ class TorrentEditorDialog(QDialog):
         tf.source = self.source.text().strip()
         tf.private = self.private.isChecked()
         self.date.setEnabled(self.date_on.isChecked())
-        self._dirty = True
+        self.setWindowTitle(t("te_title") + (" *" if self._dirty else ""))
         old1, old2 = tf.old_hashes()
         new1, new2 = tf.new_hashes() if tf.info_changed() else (old1, old2)
         size, nfiles = tf.size_and_files()
@@ -3963,7 +3972,6 @@ class TorrentEditorDialog(QDialog):
         except Exception as e:
             QMessageBox.warning(self, t("te_title"), t("te_save_failed", e))
             return ""
-        self._dirty = False
         self.load_file(path)                       # what is on disk now, hashes included
         self.win.log_event("torrent", t("te_saved", path))
         self.win.statusBar().showMessage(t("te_saved", path), 6000)
@@ -3976,13 +3984,17 @@ class TorrentEditorDialog(QDialog):
             self.win.add_items([path])
 
     def _ask_save(self) -> bool:
-        if not self._dirty or self.tf is None:
+        """Unsaved changes: Save / Don't save / Cancel (the site-style box; Esc or ✕ = Cancel)."""
+        if not self._dirty:
             return True
-        r = QMessageBox.question(self, t("te_title"), t("te_unsaved"),
-                                 QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
-        if r == QMessageBox.Save:
+        from .swal import Swal
+        box = Swal(self, "question", t("te_unsaved"), "",
+                   [(t("te_save"), "primary"), (t("te_dont_save"), "danger"), (t("cancel"), "")],
+                   default=0, cancel=2)
+        r = box.exec()
+        if r == 0:
             return bool(self._save())
-        return r == QMessageBox.Discard
+        return r == 1
 
     def closeEvent(self, e):
         if not self._ask_save():
@@ -4520,6 +4532,7 @@ class MainWindow(QMainWindow):
         ibtn("fa6s.chart-column", t("sw_open"), self.stats_window)
         ibtn("fa6s.clock-rotate-left", t("hist_tip") + " (Ctrl+H)", self.history_dialog)
         ibtn("fa6s.file-import", t("imp_title"), self.import_dialog)
+        ibtn("fa6s.file-pen", t("te_title") + " (Ctrl+Shift+T)", lambda: self.torrent_editor())
         bk = QToolButton(); bk.setObjectName("iconBtn"); bk.setToolTip(t("bk_tip"))
         bk.setCursor(Qt.PointingHandCursor); bk.setIconSize(QSize(15, 15))
         bk.setPopupMode(QToolButton.InstantPopup)
