@@ -198,6 +198,7 @@ STRINGS = {
     "te_saved":        ("Сохранён .torrent: {0}", ".torrent saved: {0}"),
     "te_save_failed":  ("Не удалось сохранить: {0}", "Could not save: {0}"),
     "te_bad":          ("Это не .torrent-файл или он повреждён: {0}", "Not a .torrent file, or it is damaged: {0}"),
+    "te_dont_save":    ("Не сохранять", "Don't save"),
     "te_unsaved":      ("Изменения в .torrent не сохранены. Сохранить?", "The .torrent changes are not saved. Save them?"),
     "ab_version":      ("Версия {0}", "Version {0}"),
     "ab_tagline":      ("BitTorrent-клиент для Windows на libtorrent и Qt.", "BitTorrent client for Windows built on libtorrent and Qt."),
