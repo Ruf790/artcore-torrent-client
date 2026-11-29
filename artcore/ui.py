@@ -10,10 +10,10 @@ from collections import deque
 from datetime import datetime
 
 import qtawesome as qta
-from PySide6.QtCore import (Qt, QPoint, QAbstractTableModel, QModelIndex, QTimer, QUrl, QThread,
+from PySide6.QtCore import (Qt, QPoint, QRect, QAbstractTableModel, QModelIndex, QTimer, QUrl, QThread,
                             Signal, QRectF, QSortFilterProxyModel, QSize, QTime, QPointF, QEvent)
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QFont, QIcon, QPainter, QPixmap,
-                           QPainterPath, QKeySequence, QGuiApplication, QFontMetrics, QPen)
+                           QPainterPath, QKeySequence, QGuiApplication, QFontMetrics, QPen, QLinearGradient)
 from PySide6.QtWidgets import (QSizePolicy,QAbstractItemView, QAbstractScrollArea, QApplication, QButtonGroup, QCheckBox,
                                QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QTimeEdit,
@@ -632,6 +632,115 @@ class MaterialCardDelegate(QStyledItemDelegate):
             self.on_toggle(_row_of(index))
             return True
         return super().editorEvent(event, model, option, index)
+
+
+RED_KIND_ICON = {"video": "fa6s.film", "audio": "fa6s.music", "image": "fa6s.image", "archive": "fa6s.file-zipper",
+                 "disc": "fa6s.compact-disc", "book": "fa6s.book", "program": "fa6s.gamepad", "folder": "fa6s.folder",
+                 "magnet": "fa6s.magnet", "subtitle": "fa6s.closed-captioning", "text": "fa6s.file-lines"}
+
+
+class RedCardDelegate(QStyledItemDelegate):
+    """ArtCore Red list item (like a track in ArtCore Music Mobile): a red tile with the content icon, the
+    name, a gray line «size :: seeds :: ratio», a thin progress line; speed and percent on the right.
+    With groups on, the first row of every tracker gets a red heading «TRACKER · n torrents · ratio · size»."""
+    H = 66
+    HEAD = 46
+
+    def __init__(self, parent=None, groups=None):
+        super().__init__(parent)
+        self.groups = groups or (lambda: None)     # → {proxy row: (host, count, ratio, size)} or None
+
+    def _head(self, index):
+        g = self.groups()
+        return g.get(index.row()) if g else None
+
+    def sizeHint(self, option, index):
+        return QSize(option.rect.width(), self.H + (self.HEAD if self._head(index) else 0))
+
+    def paint(self, painter, option, index):
+        r = _row_of(index)
+        full = option.rect
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        dark = theme.current_name == "dark"
+        painter.fillRect(full, QColor(C["body_bg"]))
+        head = self._head(index)
+        rect = QRect(full)
+        if head:
+            host, n, ratio, size = head
+            hr = QRect(full.left(), full.top(), full.width(), self.HEAD)
+            f = QFont(painter.font()); f.setPointSizeF(10.5); f.setBold(True)
+            painter.setFont(f)
+            painter.setPen(QColor(C["primary_text"] if dark else C["primary"]))
+            painter.drawText(QRectF(hr.left() + 18, hr.top() + 8, hr.width() - 90, 20), Qt.AlignLeft | Qt.AlignVCenter,
+                             host.upper())
+            f2 = QFont(f); f2.setPointSizeF(8.5); f2.setBold(False)
+            painter.setFont(f2)
+            painter.setPen(QColor(C["secondary"]))
+            painter.drawText(QRectF(hr.left() + 18, hr.top() + 26, hr.width() - 90, 16), Qt.AlignLeft | Qt.AlignVCenter,
+                             f"{t('red_n_torrents', n)} · ↑ {ratio:.2f} · {fmt_size(size)}")
+            f3 = QFont(f); f3.setPointSizeF(12)
+            painter.setFont(f3)
+            painter.setPen(QColor(C["primary_text"] if dark else C["primary"]))
+            painter.drawText(QRectF(hr.right() - 70, hr.top() + 8, 52, 28), Qt.AlignRight | Qt.AlignVCenter, str(n))
+            rect = QRect(full.left(), full.top() + self.HEAD, full.width(), full.height() - self.HEAD)
+        sel = bool(option.state & QStyle.State_Selected)
+        if sel:
+            painter.fillRect(rect, QColor(C["selection"]))
+        painter.setPen(QColor(C["border_soft"]))
+        painter.drawLine(rect.bottomLeft(), rect.bottomRight())
+        # the tile
+        tile = QRectF(rect.left() + 16, rect.top() + 9, rect.height() - 18, rect.height() - 18)
+        g = QLinearGradient(tile.topLeft(), tile.bottomRight())
+        g.setColorAt(0, QColor("#8E1022")); g.setColorAt(1, QColor("#1A0A0E"))
+        painter.setPen(Qt.NoPen); painter.setBrush(g)
+        painter.drawRoundedRect(tile, 8, 8)
+        ic = qta.icon(RED_KIND_ICON.get(r.kind, "fa6s.file"), color="#ffffff").pixmap(22, 22)
+        painter.drawPixmap(int(tile.center().x() - 11), int(tile.center().y() - 11), ic)
+        left = int(tile.right() + 14)
+        right_w = 130
+        w = rect.right() - left - right_w - 16
+        # name and the gray line
+        f = QFont(painter.font()); f.setPointSizeF(10.5); f.setBold(sel)
+        painter.setFont(f)
+        painter.setPen(QColor((C["primary_text"] if dark else C["primary"]) if sel else C["body"]))
+        painter.drawText(QRectF(left, rect.top() + 9, w, 20), Qt.AlignLeft | Qt.AlignVCenter,
+                         QFontMetrics(f).elidedText(r.name, Qt.ElideMiddle, w))
+        small = QFont(painter.font()); small.setPointSizeF(8.5); small.setBold(False)
+        painter.setFont(small)
+        painter.setPen(QColor(C["secondary"]))
+        bits = [fmt_size(r.size), state_text(r)]
+        if r.progress < 1 and r.eta >= 0:
+            bits.append(fmt_eta(r.eta))
+        bits.append(t("red_seeds", r.seeds, r.peers))
+        if r.progress >= 1:
+            bits.append(t("red_ratio", f"{r.ratio:.2f}"))
+        painter.drawText(QRectF(left, rect.top() + 29, w, 16), Qt.AlignLeft | Qt.AlignVCenter,
+                         QFontMetrics(small).elidedText("  ::  ".join(bits), Qt.ElideRight, w))
+        p = max(0.0, min(1.0, r.progress))
+        if p < 1:
+            y = rect.top() + 50
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(C["secondary_bg"]))
+            painter.drawRoundedRect(QRectF(left, y, w + right_w - 30, 3), 1.5, 1.5)
+            painter.setBrush(QColor(C["primary"] if r.state not in ("paused", "stopped", "queued", "missing")
+                                    else C["secondary"]))
+            painter.drawRoundedRect(QRectF(left, y, max(3.0, (w + right_w - 30) * p), 3), 1.5, 1.5)
+        # right: speed, percent
+        bold = QFont(small); bold.setBold(True); bold.setPointSizeF(9.5)
+        rx = QRectF(rect.right() - right_w - 16, rect.top() + 8, right_w, 20)
+        painter.setFont(bold)
+        if r.down_rate > 0:
+            painter.setPen(QColor(C["primary_text"] if dark else C["primary"]))
+            painter.drawText(rx, Qt.AlignRight | Qt.AlignVCenter, "↓ " + fmt_speed(r.down_rate))
+        elif r.up_rate > 0:
+            painter.setPen(QColor(C["success"]))
+            painter.drawText(rx, Qt.AlignRight | Qt.AlignVCenter, "↑ " + fmt_speed(r.up_rate))
+        painter.setFont(small)
+        painter.setPen(QColor(C["secondary"]))
+        painter.drawText(QRectF(rx.left(), rect.top() + 28, right_w, 18), Qt.AlignRight | Qt.AlignVCenter,
+                         "100%" if p >= 1 else f"{p * 100:.1f}%")
+        painter.restore()
 
 
 class PeerCardDelegate(QStyledItemDelegate):
@@ -2264,7 +2373,7 @@ class SettingsDialog(QDialog):
         self.theme.setCurrentIndex({"system": 0, "light": 1, "dark": 2}.get(cfg.get("theme", "system"), 0))
         form.addRow(t("set_theme"), self.theme)
         self.style_combo = QComboBox()
-        for k in ("site", "soft", "vivid", "muted", "fluent", "material"):
+        for k in ("site", "soft", "vivid", "muted", "fluent", "material", "red"):
             self.style_combo.addItem(t("style_" + k), k)
         self.style_combo.setCurrentIndex(max(0, self.style_combo.findData(cfg.get("ui_style", "soft"))))
         form.addRow(t("set_style"), self.style_combo)
@@ -3733,6 +3842,11 @@ class TorrentEditorDialog(QDialog):
         ob.setIcon(icon("fa6s.folder-open", "primary"))
         ob.clicked.connect(self._pick)
         top.addWidget(ob)
+        fb = QPushButton(t("ft_btn"))
+        fb.setIcon(icon("fa6s.folder-tree", "primary"))
+        fb.setToolTip(t("ft_banner"))
+        fb.clicked.connect(lambda: self.win.folder_trackers(os.path.dirname(self.tf.path) if self.tf and self.tf.path else ""))
+        top.addWidget(fb)
         outer.addLayout(top)
 
         body = QWidget()
@@ -4013,6 +4127,191 @@ class TorrentEditorDialog(QDialog):
                 if self._ask_save():
                     self.load_file(p)
                 return
+
+
+class FolderTrackersDialog(QDialog):
+    """Replace a tracker address in every .torrent of a folder (a new passkey or domain): a preview of what
+    changes in which file, .torrent.bak copies, and the same change for those torrents already in the client.
+    Only trackers change — the info hash stays, the torrents are the same."""
+
+    def __init__(self, win, folder: str = ""):
+        super().__init__(win)
+        from PySide6.QtWidgets import QTableWidget, QTableWidgetItem
+        self.QTableWidgetItem = QTableWidgetItem
+        _theme_title_bar(self)
+        self.win = win
+        self.plan: list[dict] = []
+        self.setWindowTitle(t("ft_title"))
+        self.setMinimumSize(980, 640)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(18, 14, 18, 16)
+        outer.setSpacing(10)
+        outer.addWidget(_blue_banner(t("ft_title"), t("ft_banner"), "fa6s.folder-tree"))
+        card, form = _blue_card(t("ft_card"), "fa6s.right-left")
+        outer.addWidget(card)
+        row = QHBoxLayout()
+        self.folder = QLineEdit(folder)
+        self.folder.setPlaceholderText(t("ft_folder_ph"))
+        pick = QPushButton(t("ft_pick"))
+        pick.setIcon(icon("fa6s.folder-open", "primary"))
+        pick.clicked.connect(self._pick)
+        self.sub = QCheckBox(t("ft_sub"))
+        self.sub.setChecked(True)
+        row.addWidget(self.folder, 1)
+        row.addWidget(pick)
+        row.addWidget(self.sub)
+        form.addRow(t("ft_folder"), row)
+        g = QHBoxLayout()
+        self.find = QLineEdit()
+        self.find.setPlaceholderText(t("ft_find_ph"))
+        self.repl = QLineEdit()
+        self.repl.setPlaceholderText(t("ft_repl_ph"))
+        self.mode = QComboBox()
+        for m in ("part", "full", "domain", "regex"):
+            self.mode.addItem(t("ft_mode_" + m), m)
+        g.addWidget(self.find, 2)
+        g.addWidget(QLabel("→"))
+        g.addWidget(self.repl, 2)
+        g.addWidget(self.mode, 1)
+        form.addRow(t("ft_what"), g)
+        self.tbl = QTableWidget(0, 4)
+        self.tbl.setHorizontalHeaderLabels(["", t("ft_file"), t("ft_was"), t("ft_will")])
+        self.tbl.verticalHeader().hide()
+        self.tbl.setShowGrid(False)
+        self.tbl.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.tbl.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        hh = self.tbl.horizontalHeader()
+        hh.setSectionResizeMode(1, QHeaderView.Stretch)
+        self.tbl.setColumnWidth(0, 30)
+        self.tbl.setColumnWidth(2, 320)
+        self.tbl.setColumnWidth(3, 320)
+        outer.addWidget(self.tbl, 1)
+        opts = QHBoxLayout()
+        self.bak = QCheckBox(t("ft_bak"))
+        self.bak.setChecked(True)
+        self.client = QCheckBox(t("ft_client"))
+        self.client.setChecked(True)
+        opts.addWidget(self.bak)
+        opts.addWidget(self.client)
+        opts.addStretch()
+        outer.addLayout(opts)
+        bot = QHBoxLayout()
+        self.summary = QLabel()
+        self.summary.setTextFormat(Qt.RichText)
+        bot.addWidget(self.summary, 1)
+        cancel = QPushButton(t("cancel"))
+        cancel.clicked.connect(self.reject)
+        self.go = QPushButton(t("ft_go", 0))
+        self.go.setObjectName("primary")
+        self.go.setEnabled(False)
+        self.go.clicked.connect(self._apply)
+        bot.addWidget(cancel)
+        bot.addWidget(self.go)
+        outer.addLayout(bot)
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(300)
+        self._timer.timeout.connect(self._refresh)
+        for w in (self.folder, self.find, self.repl):
+            w.textChanged.connect(lambda *_: self._timer.start())
+        self.mode.currentIndexChanged.connect(lambda *_: self._timer.start())
+        self.sub.toggled.connect(lambda *_: self._timer.start())
+        self.tbl.itemChanged.connect(lambda *_: self._count())
+        self._refresh()
+
+    def _pick(self):
+        d = QFileDialog.getExistingDirectory(self, t("ft_pick"), self.folder.text() or
+                                             self.win.cfg.get("last_open_dir") or os.path.expanduser("~"))
+        if d:
+            self.folder.setText(d)
+
+    def _refresh(self):
+        from . import tedit
+        folder = self.folder.text().strip()
+        paths = tedit.folder_torrents(folder, self.sub.isChecked()) if folder and os.path.isdir(folder) else []
+        self.plan = tedit.plan_folder(paths, self.find.text(), self.repl.text(), self.mode.currentData())
+        keys = set(self.win.engine.handles)              # a client torrent's key is its v1 (or v2) hash
+        self.tbl.blockSignals(True)
+        self.tbl.setRowCount(len(self.plan))
+        green = QColor(C["success_text"] if theme.current_name == "dark" else C["success"])
+        gray = QColor(C["secondary"])
+        for r, it in enumerate(self.plan):
+            ck = self.QTableWidgetItem()
+            ck.setFlags((Qt.ItemIsUserCheckable | Qt.ItemIsEnabled) if it["hit"] else Qt.ItemIsEnabled)
+            ck.setCheckState(Qt.Checked if it["hit"] else Qt.Unchecked)
+            self.tbl.setItem(r, 0, ck)
+            name = os.path.relpath(it["path"], folder) if folder else it["path"]
+            f = self.QTableWidgetItem(name)
+            f.setIcon(icon("fa6s.file", "primary" if it["hit"] else "secondary"))
+            f.setToolTip(it["path"])
+            it["key"] = ""
+            if it["tf"] is not None:
+                h1, h2 = it["tf"].old_hashes()
+                it["key"] = h1 if h1 in keys else h2 if h2 in keys else ""
+                if it["key"]:
+                    f.setText(name + "   ·  " + t("ft_in_client"))
+            self.tbl.setItem(r, 1, f)
+            if it["error"]:
+                a = self.QTableWidgetItem(t("ft_bad", it["error"]))
+                a.setForeground(QColor(C["danger"]))
+                self.tbl.setItem(r, 2, a)
+                self.tbl.setItem(r, 3, self.QTableWidgetItem(""))
+                continue
+            changed_old = [u for u in it["old"] if u not in it["new"]] or it["old"][:1]
+            changed_new = [u for u in it["new"] if u not in it["old"]]
+            a = self.QTableWidgetItem("\n".join(changed_old) or "—")
+            a.setForeground(gray)
+            a.setToolTip("\n".join(it["old"]))
+            b = self.QTableWidgetItem("\n".join(changed_new) if it["hit"] else t("ft_same"))
+            b.setForeground(green if it["hit"] else gray)
+            b.setToolTip("\n".join(it["new"]))
+            self.tbl.setItem(r, 2, a)
+            self.tbl.setItem(r, 3, b)
+        self.tbl.resizeRowsToContents()
+        self.tbl.blockSignals(False)
+        self._count()
+
+    def _chosen(self) -> list[dict]:
+        return [it for r, it in enumerate(self.plan)
+                if it["hit"] and self.tbl.item(r, 0) is not None and self.tbl.item(r, 0).checkState() == Qt.Checked]
+
+    def _count(self):
+        ch = self._chosen()
+        hits = sum(1 for it in self.plan if it["hit"])
+        in_client = sum(1 for it in ch if it.get("key"))
+        self.summary.setText(t("ft_summary", len(self.plan), hits, in_client))
+        self.go.setText(t("ft_go", len(ch)))
+        self.go.setEnabled(bool(ch))
+
+    def _apply(self):
+        from . import tedit
+        ch = self._chosen()
+        done, errors, client = 0, [], 0
+        find, repl, mode = self.find.text(), self.repl.text(), self.mode.currentData()
+        for it in ch:
+            try:
+                tedit.apply_item(it, backup=self.bak.isChecked())
+                done += 1
+            except Exception as e:
+                errors.append(f"{os.path.basename(it['path'])}: {e}")
+                continue
+            if self.client.isChecked() and it.get("key"):
+                tiers: dict[int, list[str]] = {}
+                for u, tier in self.win.engine.trackers_raw(it["key"]):
+                    tiers.setdefault(tier, []).append(u)
+                old = [tiers[k] for k in sorted(tiers)]
+                new = tedit.replace_tiers(old, find, repl, mode)
+                if new != old:
+                    self.win.engine.set_trackers(it["key"], [(u, i) for i, tier in enumerate(new) for u in tier])
+                    self.win.engine.reannounce(it["key"])
+                    client += 1
+        msg = t("ft_done", done, client)
+        self.win.log_event("tracker", msg + f": «{find}» → «{repl}» ({self.folder.text()})")
+        if errors:
+            msg += "\n\n" + "\n".join(errors[:8])
+        QMessageBox.information(self, t("ft_title"), msg)
+        self.win.cfg["last_open_dir"] = self.folder.text()
+        self.accept()
 
 
 def _hint_label(text: str) -> QLabel:
@@ -4338,6 +4637,7 @@ class MainWindow(QMainWindow):
         key("F3", self.file_search)
         key("Ctrl+Shift+E", self.export_list)
         key("Ctrl+Shift+T", self.torrent_editor)
+        key("Ctrl+Shift+R", lambda: self.folder_trackers())
         key("Escape", self.escape)
         key("Ctrl+B", lambda: self.set_sidebar(not self.sidebar.isVisible()))
         key("Ctrl+Shift+L", lambda: self.set_compact(not ProgressDelegate.compact))
@@ -4353,7 +4653,8 @@ class MainWindow(QMainWindow):
         self.cfg["compact_list"] = on
         ProgressDelegate.compact = on
         self.table.verticalHeader().setDefaultSectionSize(
-            MaterialCardDelegate.H if self._card_on else (26 if on else 38))
+            (RedCardDelegate.H if theme.current_style == "red" else MaterialCardDelegate.H) if self._card_on
+            else (26 if on else 38))
         self.compact_btn.setChecked(on)
         self.table.viewport().update()
 
@@ -4898,6 +5199,7 @@ class MainWindow(QMainWindow):
         mm.addAction(icon("fa6s.magnet", "ic_magnet"), t("add_magnet"), self.add_magnet_dialog)
         mm.addAction(icon("fa6s.file-circle-plus", "ic_create"), t("create_torrent"), self.create_torrent_dialog)
         mm.addAction(icon("fa6s.file-pen", "info"), t("te_title"), self.torrent_editor)
+        mm.addAction(icon("fa6s.folder-tree", "info"), t("ft_title"), lambda: self.folder_trackers())
         mm.addAction(icon("fa6s.rss", "orange"), t("rss_title"), self.rss_dialog)
         mm.addAction(icon("fa6s.file-circle-question"), t("fs_title"), self.file_search)
         mm.addAction(icon("fa6s.file-excel"), t("xl_menu"), self.export_list)
@@ -4948,7 +5250,9 @@ class MainWindow(QMainWindow):
         for key in (*FILTER_STATES, *PROGRESS_FILTERS):
             b = QPushButton(t("f_" + key))
             b.setObjectName("pill")
-            self._themed_icon(b.setIcon, *pill_icons[key])
+            # ArtCore Red: the tabs sit on the red bar — white icons there
+            self._themed_icon(lambda ic, b=b, n=pill_icons[key][0]: b.setIcon(
+                icon(n, "#ffffff") if theme.current_style == "red" else ic), *pill_icons[key])
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(lambda _=False, k=key: self.proxy.set_filter(state=k))
@@ -5054,6 +5358,7 @@ class MainWindow(QMainWindow):
         self.hsplit.setStretchFactor(1, 1)
         self.hsplit.setSizes([215, 1000])
         lay.addWidget(self.hsplit, 1)
+        lay.addWidget(self._build_red_now())
 
         # "drop here" hint over the list while something addable is dragged onto the window
         self.drop_hint = QLabel(box)
@@ -5390,7 +5695,13 @@ class MainWindow(QMainWindow):
             self._sort_dir.addAction(a)
             self._sort_dir_acts[desc] = a
             a.triggered.connect(lambda _=False, d=desc: self._apply_sort(desc=d))
+        mm.addSeparator()
+        self._red_groups_act = mm.addAction(t("red_groups"))
+        self._red_groups_act.setCheckable(True)
+        self._red_groups_act.triggered.connect(lambda on: self.set_red_groups(on))
         mm.aboutToShow.connect(self._sync_sort_menu)
+        mm.aboutToShow.connect(lambda: (self._red_groups_act.setVisible(theme.current_style == "red"),
+                                        self._red_groups_act.setChecked(bool(self.cfg.get("red_groups", True)))))
         self.sort_btn.setMenu(mm)
 
     def _sort_state(self):
@@ -5425,17 +5736,24 @@ class MainWindow(QMainWindow):
         """The Material look shows every torrent as a card (all columns folded into the name column);
         other looks get their own columns back. The user's column layout is kept aside."""
         want = theme.current_style == "material"
+        red = theme.current_style == "red"
+        cards = want or red
         hh = self.table.horizontalHeader()
-        if want and not self._card_on:
+        if cards and not self._card_on:
             self._card_saved = hh.saveState()
             for c in range(len(COLS)):
                 hh.setSectionHidden(c, c != C_NAME)
-            self.table.setItemDelegateForColumn(C_NAME, MaterialCardDelegate(self.table, self._toggle_card))
             hh.setSectionResizeMode(C_NAME, QHeaderView.Stretch)
             hh.hide()
-            self.table.verticalHeader().setDefaultSectionSize(MaterialCardDelegate.H)
             self._card_on = True
-        elif not want and self._card_on:
+        if cards:
+            if red:
+                self.table.setItemDelegateForColumn(C_NAME, RedCardDelegate(self.table, lambda: self._red_groups))
+                self.table.verticalHeader().setDefaultSectionSize(RedCardDelegate.H)
+            else:
+                self.table.setItemDelegateForColumn(C_NAME, MaterialCardDelegate(self.table, self._toggle_card))
+                self.table.verticalHeader().setDefaultSectionSize(MaterialCardDelegate.H)
+        if not cards and self._card_on:
             self.table.setItemDelegateForColumn(C_NAME, QStyledItemDelegate(self.table))
             if self._card_saved is not None:
                 hh.restoreState(self._card_saved)
@@ -5540,7 +5858,169 @@ class MainWindow(QMainWindow):
             self._apply_tracker_detail()
         if getattr(self, "_sum_style", None) != theme.current_style:
             self._rebuild_summary()
+        self._sync_red_mode(red)
         self.table.viewport().update()
+
+    # ── ArtCore Red (like ArtCore Music Mobile) ───────────────────
+    _red_groups: dict | None = None
+    _red_on = False
+
+    def _build_red_now(self) -> QFrame:
+        """The bottom red bar: the selected torrent like «now playing» — tile, name, numbers, folder and
+        tracker; open folder, stop, a big round start / pause, remove."""
+        bar = QFrame(); bar.setObjectName("redNow")
+        h = QHBoxLayout(bar); h.setContentsMargins(18, 10, 18, 10); h.setSpacing(14)
+        self.red_tile = QLabel(); self.red_tile.setFixedSize(54, 54); self.red_tile.setAlignment(Qt.AlignCenter)
+        self.red_tile.setStyleSheet("background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #8E1022, stop:1 #1A0A0E);"
+                                    " border-radius: 9px;")
+        h.addWidget(self.red_tile)
+        col = QVBoxLayout(); col.setSpacing(1)
+        self.red_name = QLabel(); self.red_name.setStyleSheet("font-size: 11.5pt; font-weight: 700;")
+        self.red_sub = QLabel(); self.red_sub.setObjectName("redNowSub")
+        self.red_path = QLabel(); self.red_path.setObjectName("redNowPath")
+        for w in (self.red_name, self.red_sub, self.red_path):
+            w.setMinimumWidth(10)
+            col.addWidget(w)
+        h.addLayout(col, 1)
+
+        def tb(icon_name, tip, slot):
+            b = QToolButton(); b.setToolTip(tip); b.setCursor(Qt.PointingHandCursor)
+            b.setIcon(qta.icon(icon_name, color="#ffffff")); b.setIconSize(QSize(20, 20))
+            b.clicked.connect(slot)
+            h.addWidget(b)
+            return b
+        tb("fa6s.folder-open", t("open_folder"), self.open_folder)
+        tb("fa6s.stop", t("stop"), lambda: (self._each(self.engine.stop), self.tick()))
+        self.red_big = QPushButton(); self.red_big.setObjectName("redBig"); self.red_big.setFixedSize(60, 60)
+        self.red_big.setIconSize(QSize(24, 24)); self.red_big.setCursor(Qt.PointingHandCursor)
+        self.red_big.clicked.connect(self._red_toggle)
+        h.addWidget(self.red_big)
+        tb("fa6s.trash-can", t("remove"), self.remove_selected)
+        bar.hide()
+        self.red_now = bar
+        self._red_key = ""
+        return bar
+
+    def _red_row(self):
+        keys = self.selected_keys()
+        rows = {r.key: r for r in self.model.rows}
+        if keys and keys[0] in rows:
+            return rows[keys[0]]
+        act = [r for r in self.model.rows if r.down_rate > 0] or [r for r in self.model.rows if r.up_rate > 0]
+        return max(act, key=lambda r: r.down_rate + r.up_rate) if act else None
+
+    def _red_toggle(self):
+        r = self._red_row()
+        if r is None:
+            return
+        if MaterialCardDelegate._running(r):
+            self.engine.pause(r.key)
+        else:
+            self.start_keys([r.key])
+        self.tick()
+
+    def _red_now_update(self) -> None:
+        if not self._red_on:
+            return
+        r = self._red_row()
+        self.red_now.setEnabled(r is not None)
+        if r is None:
+            self.red_name.setText(t("red_none"))
+            self.red_sub.setText(""); self.red_path.setText("")
+            self.red_big.setIcon(qta.icon("fa6s.play", color=theme.RED_MAIN))
+            self.red_tile.clear()
+            return
+        fm = QFontMetrics(self.red_name.font())
+        self.red_name.setText(fm.elidedText(r.name, Qt.ElideMiddle, max(100, self.red_name.width())))
+        bits = [t("red_done_of", fmt_size(r.done or int(r.size * r.progress)), fmt_size(r.size)) if r.progress < 1
+                else fmt_size(r.size)]
+        if r.progress < 1 and r.eta >= 0:
+            bits.append(t("red_left", fmt_eta(r.eta)))
+        bits.append(t("red_seeds", r.seeds, r.peers))
+        if r.down_rate > 0:
+            bits.append("↓ " + fmt_speed(r.down_rate))
+        if r.up_rate > 0:
+            bits.append("↑ " + fmt_speed(r.up_rate))
+        bits.append(t("red_ratio", f"{r.ratio:.2f}"))
+        self.red_sub.setText(" · ".join(bits))
+        self.red_path.setText(f"{r.save_path} · {r.tracker_host}")
+        if self._red_key != (r.key, r.kind):
+            self._red_key = (r.key, r.kind)
+            self.red_tile.setPixmap(qta.icon(RED_KIND_ICON.get(r.kind, "fa6s.file"), color="#ffffff").pixmap(26, 26))
+        self.red_big.setIcon(qta.icon("fa6s.pause" if MaterialCardDelegate._running(r) else "fa6s.play",
+                                      color=theme.RED_MAIN))
+
+    def _red_regroup(self) -> None:
+        """Group headings (first row of every tracker) while the list is sorted by tracker."""
+        if not self._red_on:
+            return
+        groups = None
+        col, _desc = self._sort_state()
+        if self.cfg.get("red_groups", True) and col == C_TRACKER:
+            rows = [_row_of(self.proxy.index(i, C_NAME)) for i in range(self.proxy.rowCount())]
+            groups = {}
+            start = 0
+            for i in range(len(rows) + 1):
+                if i == len(rows) or (i > start and rows[i].tracker_host != rows[start].tracker_host):
+                    part = rows[start:i]
+                    if part:
+                        up = sum(getattr(x, "uploaded", 0) for x in part)
+                        base = sum(max(getattr(x, "downloaded", 0), int(x.size * x.progress)) for x in part)
+                        groups[start] = (part[0].tracker_host, len(part), up / base if base else 0.0,
+                                         sum(x.size for x in part))
+                    start = i
+        if groups != self._red_groups:
+            self._red_groups = groups
+            self.table.resizeRowsToContents()
+
+    def set_red_groups(self, on: bool) -> None:
+        self.cfg["red_groups"] = on
+        if on:
+            self._apply_sort(col=C_TRACKER, desc=False)
+        self._red_regroup()
+        self.table.viewport().update()
+
+    def _sync_red_mode(self, red: bool) -> None:
+        """Turn the ArtCore Red layout on / off (the colours come from theme.red_qss): tabs on the red list
+        head instead of the sidebar (☰ brings it back), no KPI tiles (the numbers are in the bottom bar and the
+        status bar), list grouped by tracker, the «now playing» bar. The toolbar buttons stay."""
+        changed = red != self._red_on
+        self._red_on = red
+        if not changed:
+            pass
+        elif red:
+            self.cfg.setdefault("sidebar_pre_red", bool(self.cfg.get("sidebar")))
+            self.set_sidebar(False)
+            self._red_prev_sort = self._sort_state()
+            if self.cfg.get("red_groups", True):
+                self._apply_sort(col=C_TRACKER, desc=False)
+            if not getattr(self, "_red_hooked", False):
+                self.proxy.layoutChanged.connect(lambda *_: self._red_regroup())
+                self.proxy.rowsInserted.connect(lambda *_: self._red_regroup())
+                self.proxy.rowsRemoved.connect(lambda *_: self._red_regroup())
+                self.proxy.modelReset.connect(lambda *_: self._red_regroup())
+                self.table.selectionModel().selectionChanged.connect(lambda *_: self._red_now_update())
+                self._red_hooked = True
+        else:                                          # leaving the red look
+            pre = bool(self.cfg.pop("sidebar_pre_red", True))
+            if theme.current_style == "material":     # Material keeps its own drawer; hand the choice over
+                self.cfg["sidebar_pre_material"] = pre
+            else:
+                self.set_sidebar(pre)
+            prev = getattr(self, "_red_prev_sort", None)
+            if prev is not None:
+                self._apply_sort(col=prev[0], desc=prev[1])
+            self._red_groups = None
+            vh = self.table.verticalHeader()
+            for i in range(self.proxy.rowCount()):
+                vh.resizeSection(i, vh.defaultSectionSize())
+        self.red_now.setVisible(red)
+        self.menu_btn.setVisible(red or theme.current_style == "material")
+        self.sort_btn.setVisible(red or theme.current_style == "material")
+        for k in (self.k_down, self.k_up, self.k_active, self.k_session):
+            k.setVisible(not red and theme.current_style != "material")
+        self._red_regroup()
+        self._red_now_update()
 
     def _place_material_overlays(self) -> None:
         box = self._list_box
@@ -6524,6 +7004,13 @@ class MainWindow(QMainWindow):
             self.cfg["last_open_dir"] = os.path.dirname(path)
         tedit.editor_dialog(self, path)
 
+    def folder_trackers(self, folder: str = ""):
+        """Replace a tracker in every .torrent of a folder (Ctrl+Shift+R)."""
+        d = FolderTrackersDialog(self, folder or self.cfg.get("last_open_dir", ""))
+        d.exec()
+        d.deleteLater()
+        self.tick()
+
     def edit_torrent_file_selected(self):
         """The .torrent of a torrent in the client, opened in the editor (saved as a new file)."""
         from . import tedit
@@ -6808,6 +7295,7 @@ class MainWindow(QMainWindow):
             m.addAction(icon("fa6s.location-dot"), t("loc_menu"), lambda: self.locate_keys(self.selected_keys()))
         m.addAction(icon("fa6s.server"), t("edit_trackers"), self.edit_trackers)
         m.addAction(icon("fa6s.right-left"), t("replace_trackers"), self.replace_trackers)
+        m.addAction(icon("fa6s.folder-tree"), t("ft_title") + "…\tCtrl+Shift+R", lambda: self.folder_trackers())
         m.addAction(icon("fa6s.stethoscope", "info"), t("tt_menu"), lambda: self.test_announce())
         m.addSeparator()
         m.addAction(icon("fa6s.trash-can", "danger"), t("remove") + "\tDelete", self.remove_selected)
@@ -7119,6 +7607,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(icon("fa6s.server"), t("edit_trackers"), self.edit_trackers)
         m.addAction(icon("fa6s.right-left"), t("replace_trackers"), self.replace_trackers)
+        m.addAction(icon("fa6s.folder-tree"), t("ft_title") + "…\tCtrl+Shift+R", lambda: self.folder_trackers())
         m.exec(self.tr_tbl.viewport().mapToGlobal(pos))
 
     def test_announce(self, url: str = ""):
@@ -7258,6 +7747,9 @@ class MainWindow(QMainWindow):
         rows = self.engine.rows()
         self.model.update(rows)
         self._sync_empty(bool(rows))
+        if self._red_on:
+            self._red_regroup()
+            self._red_now_update()
 
         for key, b in self.pills.items():
             n = sum(1 for r in rows if state_ok(r, key))

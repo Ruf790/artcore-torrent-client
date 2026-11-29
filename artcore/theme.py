@@ -45,7 +45,22 @@ current: dict = dict(PALETTES["light"])
 current_name = "light"
 current_style = "soft"        # muted (gray) | soft (coloured accents) | vivid (gradients) | site (like the site's profile page)
                               # | fluent (Windows 11) | material (Android Material look: teal, flat, underlined tabs)
-STYLES = ("muted", "soft", "vivid", "site", "fluent", "material")
+STYLES = ("muted", "soft", "vivid", "site", "fluent", "material", "red")
+
+# ArtCore Red: the colours of ArtCore Music Mobile (red bar, white list, pale rose selection)
+RED_MAIN, RED_DEEP = "#D7263D", "#A5132A"
+RED = {
+    "light": {"page_bg": "#F5F5F7", "body_bg": "#FFFFFF", "body": "#1B1B1F", "emphasis": "#000000",
+              "secondary": "#7A7A85", "tertiary_bg": "#F5F5F7", "secondary_bg": "#ECECF1", "border": "#E7E7EC",
+              "border_soft": "#EFEFF3", "muted_subtle": "#F5F5F7",
+              "primary": RED_MAIN, "primary_hover": RED_DEEP, "primary_subtle": "#FDECEE", "primary_text": RED_DEEP,
+              "selection": "#FDECEE", "success": "#1E9E62", "success_text": "#127A49", "success_subtle": "#E3F5EC"},
+    "dark": {"page_bg": "#0F1115", "body_bg": "#181B21", "body": "#ECECF1", "emphasis": "#FFFFFF",
+             "secondary": "#9A9AA6", "tertiary_bg": "#1C1F26", "secondary_bg": "#262A32", "border": "#262A32",
+             "border_soft": "#20232A", "muted_subtle": "#1C1F26",
+             "primary": RED_MAIN, "primary_hover": "#E8475C", "primary_subtle": "#2E161B", "primary_text": "#FF6B7E",
+             "selection": "#2E161B", "success": "#2BC47E", "success_text": "#2BC47E", "success_subtle": "#14301F"},
+}
 mica_wanted = False    # Settings → "Mica" on and Windows 11
 mica_window = False    # the main window was created translucent (only at start-up)
 
@@ -204,6 +219,8 @@ def apply(app: QApplication, mode: str, style: str | None = None, mica: bool | N
         c["page_bg"] = c["body_bg"]         # white page, gray cards — like the profile page
     if current_style == "material":
         c.update(MATERIAL[current_name])
+    if current_style == "red":
+        c.update(RED[current_name])
     TITLE_FONT = FLUENT_TITLE if current_style in ("fluent", "material") else _OSWALD
     if current_style == "fluent":
         _fluent_colours(c, dark)
@@ -216,6 +233,10 @@ def apply(app: QApplication, mode: str, style: str | None = None, mica: bool | N
     if current_style == "material":          # light button / transparent logo box: white icons would vanish
         c["ic_add"] = c["fab_text"]
         c["head_logo"] = c["primary"]
+    if current_style == "red":               # white icons on the red bar, red ones on white buttons
+        c["head_ic"] = "#ffffff"
+        c["head_logo"] = "#ffffff"
+        c["ic_magnet"] = c["ic_create"] = c["primary"]
 
     pal = QPalette()
     pal.setColor(QPalette.Window, QColor(c["page_bg"]))
@@ -457,6 +478,8 @@ QLabel#kpiIco[tone="{tone}"] {{ background: {c[fam + '_subtle']}; border-radius:
         out += fluent_qss(c, dark)
     if current_style == "material":
         out += material_qss(c, dark)
+    if current_style == "red":
+        out += red_qss(c, dark)
     if current_style == "vivid":
         out += """
 QFrame#headCard { border: none; border-radius: 14px;
@@ -704,4 +727,46 @@ QMenu {{ border-radius: 4px; }}
 QMenu::item {{ border-radius: 0; }}
 QMenu::item:selected {{ background: {c['primary_subtle']}; color: {c['primary_text']}; }}
 QToolButton#sbItem:hover {{ background: {c['primary_subtle']}; color: {c['primary_text']}; }}
+"""
+
+
+def red_qss(c: dict, dark: bool) -> str:
+    """ArtCore Red (like ArtCore Music Mobile): a red bar on top with white text and white tabs, round
+    «pill» buttons, a white (dark: graphite) list with pale rose selection, a dark red status bar."""
+    wh = "rgba(255,255,255,{})"
+    return f"""
+QFrame#headCard {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {RED_MAIN}, stop:1 {RED_DEEP});
+    border: none; border-radius: 14px; }}
+QFrame#headCard QLabel {{ background: transparent; color: #ffffff; }}
+QFrame#headCard QLabel#meta {{ color: {wh.format(200)}; }}
+QFrame#headCard QLabel#meta a {{ color: #ffffff; }}
+QLabel#headIcon {{ background: {wh.format(40)}; border-radius: 12px; }}
+QFrame#headCard QToolButton#iconBtn {{ background: {wh.format(30)}; border: none; border-radius: 16px; padding: 7px; }}
+QFrame#headCard QToolButton#iconBtn:hover {{ background: {wh.format(60)}; }}
+QFrame#headCard QToolButton {{ color: #ffffff; }}
+QFrame#headCard QPushButton {{ background: {wh.format(36)}; color: #ffffff; border: none; border-radius: 14px; }}
+QFrame#card {{ border-radius: 14px; }}
+QPushButton {{ border-radius: 14px; padding: 6px 15px; }}
+QPushButton#primary {{ background: {RED_MAIN}; color: #ffffff; border: none; }}
+QPushButton#primary:hover {{ background: {RED_DEEP}; }}
+QPushButton#danger {{ color: {c['primary_text'] if dark else RED_MAIN}; }}
+QWidget#listHead {{ background: {RED_MAIN}; border: none; border-top-left-radius: 13px; border-top-right-radius: 13px; }}
+QWidget#listHead QPushButton#pill {{ background: transparent; color: {wh.format(170)}; border: none;
+    border-bottom: 3px solid transparent; border-radius: 0; padding: 7px 12px 5px 12px; font-weight: 600; }}
+QWidget#listHead QPushButton#pill:hover {{ color: #ffffff; }}
+QWidget#listHead QPushButton#pill:checked {{ background: transparent; color: #ffffff; border-bottom: 3px solid #ffffff; }}
+QWidget#listHead QComboBox {{ background: {wh.format(36)}; color: #ffffff; border: none; border-radius: 14px; padding: 5px 12px; }}
+QWidget#listHead QToolButton#iconBtn {{ background: transparent; }}
+QHeaderView::section {{ border-bottom: 2px solid {RED_MAIN}; }}
+QTabBar::tab:selected {{ background: {RED_MAIN}; color: #ffffff; border: none; border-radius: 14px; }}
+QStatusBar {{ background: {RED_DEEP}; color: #ffffff; }}
+QStatusBar QLabel, QStatusBar QPushButton, QStatusBar QToolButton {{ color: #ffffff; background: transparent; }}
+QFrame#redNow {{ background: {RED_MAIN}; border: none; border-bottom-left-radius: 13px; border-bottom-right-radius: 13px; }}
+QFrame#redNow QLabel {{ background: transparent; color: #ffffff; }}
+QFrame#redNow QLabel#redNowSub {{ color: {wh.format(205)}; }}
+QFrame#redNow QLabel#redNowPath {{ color: {wh.format(165)}; }}
+QFrame#redNow QToolButton {{ background: transparent; border: none; border-radius: 18px; padding: 8px; }}
+QFrame#redNow QToolButton:hover {{ background: {wh.format(40)}; }}
+QFrame#redNow QPushButton#redBig {{ background: #ffffff; border: none; border-radius: 30px; padding: 0; }}
+QFrame#redNow QPushButton#redBig:hover {{ background: #FDECEE; }}
 """

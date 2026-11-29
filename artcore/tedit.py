@@ -307,3 +307,93 @@ def editor_dialog(parent, path: str = "", data: bytes | None = None, suggested: 
     d = TorrentEditorDialog(parent, path, data, suggested)
     d.show()
     return d
+
+
+# ── replacing trackers in every .torrent of a folder ─────────
+REPLACE_MODES = ("part", "full", "domain", "regex")
+
+
+def folder_torrents(folder: str, recursive: bool = True) -> list[str]:
+    out = []
+    if recursive:
+        for root, _dirs, files in os.walk(folder):
+            out += [os.path.join(root, f) for f in files if f.lower().endswith(".torrent")]
+    else:
+        try:
+            out = [os.path.join(folder, f) for f in os.listdir(folder) if f.lower().endswith(".torrent")]
+        except OSError:
+            out = []
+    return sorted(out, key=lambda p: p.lower())
+
+
+def replace_url(url: str, find: str, repl: str, mode: str) -> str:
+    """One tracker address after «find → replace» in the chosen mode (unchanged when nothing matches)."""
+    import re
+    from urllib.parse import urlsplit, urlunsplit
+    if not find:
+        return url
+    if mode == "full":
+        return repl if url.strip() == find.strip() else url
+    if mode == "domain":
+        u = urlsplit(url)
+        host = u.hostname or ""
+        f = find.lower().strip().strip(".")
+        if host.lower() == f or host.lower().endswith("." + f):
+            new_host = host[: len(host) - len(f)] + repl.strip() if host.lower() != f else repl.strip()
+            netloc = u.netloc.replace(host, new_host, 1)
+            return urlunsplit((u.scheme, netloc, u.path, u.query, u.fragment))
+        return url
+    if mode == "regex":
+        try:
+            return re.sub(find, repl, url)
+        except re.error:
+            return url
+    return url.replace(find, repl)
+
+
+def replace_tiers(tiers: list[list[str]], find: str, repl: str, mode: str) -> list[list[str]]:
+    out = []
+    for tier in tiers:
+        new = []
+        for u in tier:
+            v = replace_url(u, find, repl, mode)
+            if v and v not in new:
+                new.append(v)
+        if new:
+            out.append(new)
+    return out
+
+
+def plan_folder(paths: list[str], find: str, repl: str, mode: str) -> list[dict]:
+    """For every file: {"path", "tf" | "error", "old", "new", "hit"} — old / new are the flat URL lists."""
+    out = []
+    for p in paths:
+        item = {"path": p, "tf": None, "error": "", "old": [], "new": [], "hit": False}
+        try:
+            with open(p, "rb") as f:
+                tf = TorrentFile(f.read(), p)
+        except Exception as e:                          # not a .torrent, damaged, unreadable
+            item["error"] = str(e) or e.__class__.__name__
+            out.append(item)
+            continue
+        item["tf"] = tf
+        item["old"] = [u for tier in tf.trackers for u in tier]
+        new_tiers = replace_tiers(tf.trackers, find, repl, mode)
+        item["new"] = [u for tier in new_tiers for u in tier]
+        item["new_tiers"] = new_tiers
+        item["hit"] = new_tiers != tf.trackers
+        out.append(item)
+    return out
+
+
+def apply_item(item: dict, backup: bool = True) -> str:
+    """Write one planned file (a .torrent.bak copy first); → the path. The info hash does not change."""
+    tf: TorrentFile = item["tf"]
+    path = item["path"]
+    if backup:
+        bak = path + ".bak"
+        if not os.path.exists(bak):
+            with open(bak, "wb") as f:
+                f.write(tf.original)
+    tf.trackers = item["new_tiers"]
+    return tf.save(path)
