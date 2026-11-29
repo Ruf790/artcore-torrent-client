@@ -3702,6 +3702,314 @@ class CreateTorrentDialog(QDialog):
         self.accept()
 
 
+class TorrentEditorDialog(QDialog):
+    """Editor of a .torrent file (tedit.py): trackers, web seeds, comment, created by, date — the same torrent;
+    name, source, private — a new torrent (the window shows the new hash). Not modal: several can be open."""
+
+    def __init__(self, win, path: str = "", data: bytes | None = None, suggested: str = ""):
+        super().__init__(win)
+        from PySide6.QtWidgets import QDateTimeEdit, QPlainTextEdit, QScrollArea
+        from PySide6.QtCore import QDateTime
+        self.QDateTime = QDateTime
+        _theme_title_bar(self)
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setAcceptDrops(True)
+        self.win = win
+        self.tf = None
+        self.suggested = suggested
+        self._loading = False
+        self._dirty = False
+        self.setWindowTitle(t("te_title"))
+        self.setMinimumWidth(680)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(18, 14, 18, 16)
+        outer.setSpacing(10)
+        outer.addWidget(_blue_banner(t("te_title"), t("te_banner"), "fa6s.file-pen"))
+        top = QHBoxLayout()
+        self.file_lbl = QLabel(t("te_none"))
+        self.file_lbl.setWordWrap(True)
+        self.file_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        top.addWidget(self.file_lbl, 1)
+        ob = QPushButton(t("te_open"))
+        ob.setIcon(icon("fa6s.folder-open", "primary"))
+        ob.clicked.connect(self._pick)
+        top.addWidget(ob)
+        outer.addLayout(top)
+
+        body = QWidget()
+        bl = QVBoxLayout(body)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.setSpacing(10)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(body)
+        outer.addWidget(scroll, 1)
+
+        card, form = _blue_card(t("te_card_same"), "fa6s.server")
+        bl.addWidget(card)
+        self.trackers = QPlainTextEdit()
+        self.trackers.setPlaceholderText("https://tracker.example/announce.php?passkey=…")
+        self.trackers.setMinimumHeight(110)
+        form.addRow(t("te_trackers"), self.trackers)
+        self.seeds = QPlainTextEdit()
+        self.seeds.setMinimumHeight(54)
+        self.seeds.setMaximumHeight(80)
+        form.addRow(t("te_webseeds"), self.seeds)
+        self.comment = QPlainTextEdit()
+        self.comment.setMinimumHeight(54)
+        self.comment.setMaximumHeight(90)
+        form.addRow(t("te_comment"), self.comment)
+        self.creator = QLineEdit()
+        form.addRow(t("te_creator"), self.creator)
+        row = QHBoxLayout()
+        self.date_on = QCheckBox(t("te_date_on"))
+        self.date = QDateTimeEdit()
+        self.date.setCalendarPopup(True)
+        self.date.setDisplayFormat("yyyy-MM-dd HH:mm:ss")
+        nowb = QPushButton(t("te_date_now"))
+        nowb.clicked.connect(lambda: (self.date_on.setChecked(True),
+                                      self.date.setDateTime(QDateTime.currentDateTime())))
+        row.addWidget(self.date_on)
+        row.addWidget(self.date, 1)
+        row.addWidget(nowb)
+        form.addRow(t("te_date"), row)
+        form.addRow(_hint_label(t("te_same_hint")))
+
+        card, form = _blue_card(t("te_card_new"), "fa6s.fingerprint")
+        bl.addWidget(card)
+        self.name = QLineEdit()
+        form.addRow(t("te_name"), self.name)
+        self.source = QLineEdit()
+        self.source.setPlaceholderText(t("te_source_ph"))
+        form.addRow(t("te_source"), self.source)
+        self.private = QCheckBox(t("te_private"))
+        form.addRow(self.private)
+        form.addRow(_hint_label(t("te_new_hint")))
+
+        self.facts = QLabel()
+        self.facts.setTextFormat(Qt.RichText)
+        self.facts.setWordWrap(True)
+        self.facts.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.facts.setObjectName("card")
+        self.facts.setStyleSheet("padding: 8px 12px;")
+        bl.addWidget(self.facts)
+        self.warn = QLabel()
+        self.warn.setWordWrap(True)
+        self.warn.setStyleSheet(f"color: {C['danger']}; font-weight: 600; padding: 2px 2px;")
+        self.warn.hide()
+        bl.addWidget(self.warn)
+
+        btns = QHBoxLayout()
+        self.add_btn = QPushButton(t("te_save_add"))
+        self.add_btn.setIcon(icon("fa6s.plus", "success"))
+        self.add_btn.clicked.connect(self._save_add)
+        btns.addWidget(self.add_btn)
+        btns.addStretch()
+        self.save_as_btn = QPushButton(t("te_save_as"))
+        self.save_as_btn.clicked.connect(lambda: self._save(as_new=True))
+        btns.addWidget(self.save_as_btn)
+        self.save_btn = QPushButton(t("te_save"))
+        self.save_btn.setObjectName("primary")
+        self.save_btn.clicked.connect(lambda: self._save())
+        btns.addWidget(self.save_btn)
+        close = QPushButton(t("close"))
+        close.clicked.connect(self.close)
+        btns.addWidget(close)
+        outer.addLayout(btns)
+
+        for w in (self.trackers, self.seeds, self.comment):
+            w.textChanged.connect(self._sync)
+        for w in (self.creator, self.name, self.source):
+            w.textChanged.connect(self._sync)
+        self.private.toggled.connect(self._sync)
+        self.date_on.toggled.connect(self._sync)
+        self.date.dateTimeChanged.connect(self._sync)
+        self.resize(760, 860)
+        if data is not None:
+            self.load(data, "")
+        elif path:
+            self.load_file(path)
+        else:
+            self._enable(False)
+
+    # loading
+    def _enable(self, on: bool):
+        for w in (self.trackers, self.seeds, self.comment, self.creator, self.date_on, self.date, self.name,
+                  self.source, self.private, self.save_btn, self.save_as_btn, self.add_btn):
+            w.setEnabled(on)
+        if not on:
+            self.facts.setText(t("te_drop"))
+
+    def _pick(self):
+        if not self._ask_save():
+            return
+        last = self.win.cfg.get("last_open_dir") or os.path.expanduser("~")
+        path, _ = QFileDialog.getOpenFileName(self, t("te_open"), last, t("torrent_filter"))
+        if path:
+            self.load_file(path)
+
+    def load_file(self, path: str):
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except OSError as e:
+            QMessageBox.warning(self, t("te_title"), t("te_bad", e))
+            return
+        self.load(data, path)
+
+    def load(self, data: bytes, path: str):
+        from . import tedit
+        try:
+            tf = tedit.TorrentFile(data, path)
+        except Exception as e:
+            QMessageBox.warning(self, t("te_title"), t("te_bad", e))
+            return
+        self.tf = tf
+        self._loading = True
+        self.trackers.setPlainText(tedit.format_trackers(tf.trackers))
+        self.seeds.setPlainText("\n".join(tf.webseeds))
+        self.comment.setPlainText(tf.comment)
+        self.creator.setText(tf.created_by)
+        self.date_on.setChecked(tf.creation_date is not None)
+        self.date.setDateTime(self.QDateTime.fromSecsSinceEpoch(int(tf.creation_date or tedit.now())))
+        self.name.setText(tf.name)
+        self.source.setText(tf.source)
+        self.private.setChecked(tf.private)
+        self._loading = False
+        self._dirty = False
+        self._enable(True)
+        self.save_btn.setEnabled(bool(path))
+        self.file_lbl.setText(f"<b>{html.escape(os.path.basename(path))}</b><br>"
+                              f"<span style='color:{C['secondary']}'>{html.escape(os.path.dirname(path))}</span>"
+                              if path else f"<b>{html.escape(self.suggested or tf.name)}</b> — {t('te_from_client')}")
+        self._sync()
+
+    # live state
+    def _sync(self, *_):
+        from . import tedit
+        if self._loading or self.tf is None:
+            return
+        tf = self.tf
+        tf.trackers = tedit.parse_trackers(self.trackers.toPlainText())
+        tf.webseeds = [u.strip() for u in self.seeds.toPlainText().splitlines() if u.strip()]
+        tf.comment = self.comment.toPlainText().strip()
+        tf.created_by = self.creator.text().strip()
+        tf.creation_date = int(self.date.dateTime().toSecsSinceEpoch()) if self.date_on.isChecked() else None
+        tf.name = self.name.text().strip() or tf._orig_info[0]
+        tf.source = self.source.text().strip()
+        tf.private = self.private.isChecked()
+        self.date.setEnabled(self.date_on.isChecked())
+        self._dirty = True
+        old1, old2 = tf.old_hashes()
+        new1, new2 = tf.new_hashes() if tf.info_changed() else (old1, old2)
+        size, nfiles = tf.size_and_files()
+        kind = "v1 + v2" if tf.v1 and tf.v2 else ("v2" if tf.v2 else "v1")
+
+        def hrow(label, old, new):
+            if not old:
+                return ""
+            if old == new:
+                return f"<tr><td>{label}</td><td><code>{old}</code></td></tr>"
+            return (f"<tr><td>{label}</td><td><s><code>{old}</code></s><br>"
+                    f"<code style='color:{C['danger']}'>{new}</code></td></tr>")
+        piece = tf.piece_length()
+        self.facts.setText(
+            "<table cellspacing='0' cellpadding='2'>"
+            + hrow(t("te_hash") + " v1", old1, new1) + hrow(t("te_hash") + " v2", old2, new2)
+            + f"<tr><td>{t('te_format')}</td><td>{kind}{' · ' + t('te_private_on') if tf.private else ''}</td></tr>"
+            + f"<tr><td>{t('te_size')}</td><td>{fmt_size(size)} · {t('te_files', nfiles)}"
+            + (f" · {t('te_piece', fmt_size(piece))}" if piece else "") + "</td></tr></table>")
+        bad = tedit.bad_urls([u for tier in tf.trackers for u in tier]) + \
+            tedit.bad_urls(tf.webseeds, ("http://", "https://"))
+        msgs = []
+        if tf.info_changed():
+            msgs.append(t("te_new_warn"))
+        if bad:
+            msgs.append(t("te_bad_urls", ", ".join(bad[:3])))
+        self.warn.setText("\n".join(msgs))
+        self.warn.setVisible(bool(msgs))
+
+    # saving
+    def _check(self) -> bool:
+        from . import tedit
+        tf = self.tf
+        bad = tedit.bad_urls([u for tier in tf.trackers for u in tier])
+        if bad and QMessageBox.question(self, t("te_title"), t("te_bad_urls_q", "\n".join(bad[:8]))) \
+                != QMessageBox.Yes:
+            return False
+        if tf.info_changed() and QMessageBox.question(self, t("te_title"), t("te_new_q")) != QMessageBox.Yes:
+            return False
+        return True
+
+    def _save(self, as_new: bool = False) -> str:
+        if self.tf is None:
+            return ""
+        self._sync()
+        if not self._check():
+            return ""
+        path = self.tf.path
+        if as_new or not path:
+            from .engine import _safe_name
+            base = os.path.dirname(path) if path else (self.win.cfg.get("last_export_dir") or os.path.expanduser("~"))
+            name = _safe_name(self.tf.name or "torrent") + ".torrent"
+            path, _ = QFileDialog.getSaveFileName(self, t("te_save_as"), os.path.join(base, name), t("torrent_filter"))
+            if not path:
+                return ""
+            if not path.lower().endswith(".torrent"):
+                path += ".torrent"
+        try:
+            self.tf.save(path)
+        except Exception as e:
+            QMessageBox.warning(self, t("te_title"), t("te_save_failed", e))
+            return ""
+        self._dirty = False
+        self.load_file(path)                       # what is on disk now, hashes included
+        self.win.log_event("torrent", t("te_saved", path))
+        self.win.statusBar().showMessage(t("te_saved", path), 6000)
+        return path
+
+    def _save_add(self):
+        path = self._save(as_new=not (self.tf and self.tf.path)) if (self._dirty or not (self.tf and self.tf.path)) \
+            else self.tf.path
+        if path:
+            self.win.add_items([path])
+
+    def _ask_save(self) -> bool:
+        if not self._dirty or self.tf is None:
+            return True
+        r = QMessageBox.question(self, t("te_title"), t("te_unsaved"),
+                                 QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
+        if r == QMessageBox.Save:
+            return bool(self._save())
+        return r == QMessageBox.Discard
+
+    def closeEvent(self, e):
+        if not self._ask_save():
+            e.ignore()
+            return
+        super().closeEvent(e)
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls() and any(u.toLocalFile().lower().endswith(".torrent") for u in e.mimeData().urls()):
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        for u in e.mimeData().urls():
+            p = u.toLocalFile()
+            if p.lower().endswith(".torrent"):
+                if self._ask_save():
+                    self.load_file(p)
+                return
+
+
+def _hint_label(text: str) -> QLabel:
+    lab = QLabel(text)
+    lab.setWordWrap(True)
+    lab.setStyleSheet(f"color: {C['secondary']}; font-size: 8.5pt;")
+    return lab
+
+
 class AboutDialog(QDialog):
     """About: logo, version, components, license, links, 'Check for updates'."""
     REPO = "https://github.com/Ruf790/artcore-torrent-client"
@@ -4017,6 +4325,7 @@ class MainWindow(QMainWindow):
         key("Ctrl+F", self.focus_search)
         key("F3", self.file_search)
         key("Ctrl+Shift+E", self.export_list)
+        key("Ctrl+Shift+T", self.torrent_editor)
         key("Escape", self.escape)
         key("Ctrl+B", lambda: self.set_sidebar(not self.sidebar.isVisible()))
         key("Ctrl+Shift+L", lambda: self.set_compact(not ProgressDelegate.compact))
@@ -4575,6 +4884,7 @@ class MainWindow(QMainWindow):
         mm.addSeparator()
         mm.addAction(icon("fa6s.magnet", "ic_magnet"), t("add_magnet"), self.add_magnet_dialog)
         mm.addAction(icon("fa6s.file-circle-plus", "ic_create"), t("create_torrent"), self.create_torrent_dialog)
+        mm.addAction(icon("fa6s.file-pen", "info"), t("te_title"), self.torrent_editor)
         mm.addAction(icon("fa6s.rss", "orange"), t("rss_title"), self.rss_dialog)
         mm.addAction(icon("fa6s.file-circle-question"), t("fs_title"), self.file_search)
         mm.addAction(icon("fa6s.file-excel"), t("xl_menu"), self.export_list)
@@ -6190,6 +6500,30 @@ class MainWindow(QMainWindow):
         if d.exec() and d.items:
             self.add_items(d.items)
 
+    def torrent_editor(self, path: str = ""):
+        """Ctrl+Shift+T: a .torrent file → the editor (a file dialog first when none is given)."""
+        from . import tedit
+        if not path:
+            last = self.cfg.get("last_open_dir") or os.path.expanduser("~")
+            path, _ = QFileDialog.getOpenFileName(self, t("te_title"), last, t("torrent_filter"))
+            if not path:
+                return
+            self.cfg["last_open_dir"] = os.path.dirname(path)
+        tedit.editor_dialog(self, path)
+
+    def edit_torrent_file_selected(self):
+        """The .torrent of a torrent in the client, opened in the editor (saved as a new file)."""
+        from . import tedit
+        keys = self.selected_keys()
+        if not keys:
+            return
+        data = self.engine.torrent_bytes(keys[0])
+        if data is None:
+            QMessageBox.information(self, APP_TITLE, t("exp_nometa"))
+            return
+        row = next((r for r in self.model.rows if r.key == keys[0]), None)
+        tedit.editor_dialog(self, data=data, suggested=row.name if row else "")
+
     def create_torrent_dialog(self):
         d = CreateTorrentDialog(self.cfg, self)
         if d.exec() and d.out_path:
@@ -6443,6 +6777,8 @@ class MainWindow(QMainWindow):
         m.addAction(icon("fa6s.bullhorn"), t("reannounce") + "\tF5", lambda: self._each(self.engine.reannounce))
         m.addAction(icon("fa6s.link"), t("copy_magnet") + "\tCtrl+M", self.copy_magnet)
         m.addAction(icon("fa6s.file-export", "info"), t("exp_menu") + "\tCtrl+E", self.export_selected)
+        if n == 1:
+            m.addAction(icon("fa6s.file-pen", "info"), t("te_menu"), self.edit_torrent_file_selected)
         m.addAction(icon("fa6s.file-excel", "success"),
                     (t("xl_menu_sel", n) if n > 1 else t("xl_menu")) + "\tCtrl+Shift+E", self.export_list)
         m.addAction(icon("fa6s.sliders"), t("properties") + "\tAlt+Enter", self.properties_dialog)

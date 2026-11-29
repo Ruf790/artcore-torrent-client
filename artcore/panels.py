@@ -706,7 +706,7 @@ class StatsDialog(QDialog):
 
 SHORTCUTS = [
     ("kb_g_add", [("Ctrl+O", "add_torrent"), ("Ctrl+U", "add_magnet"), ("Ctrl+V", "kb_paste"),
-                  ("Ctrl+N", "create_torrent"), ("kb_drop", "kb_drop_t")]),
+                  ("Ctrl+N", "create_torrent"), ("Ctrl+Shift+T", "te_title"), ("kb_drop", "kb_drop_t")]),
     ("kb_g_torrent", [("Ctrl+S", "start"), ("Ctrl+P", "pause"), ("Ctrl+Shift+S", "stop"),
                       ("Ctrl+Shift+F", "force_start"), ("Delete", "remove"), ("Shift+Delete", "kb_remove_files"),
                       ("Ctrl+R", "recheck"), ("F5", "reannounce"), ("Ctrl+Shift+M", "move_to"),
