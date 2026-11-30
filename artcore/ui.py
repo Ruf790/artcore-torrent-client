@@ -4249,10 +4249,10 @@ class FolderTrackersDialog(QDialog):
         gray = QColor(C["secondary"])
         for r, it in enumerate(self.plan):
             ck = self.QTableWidgetItem()
-            if it["hit"]:                                # only a file that changes gets a working check box;
-                ck.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            if not it["error"]:                          # every readable file can be ticked: ticked = "change here",
+                ck.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)   # only matches are written
                 ck.setCheckState(Qt.Unchecked if it["path"] in self._off else Qt.Checked)
-            else:                                        # the rest show none (a dead box looked clickable)
+            else:                                        # an unreadable file gets no box
                 ck.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             self.tbl.setItem(r, 0, ck)
             name = os.path.relpath(it["path"], folder) if folder else it["path"]
@@ -4339,13 +4339,16 @@ class FolderTrackersDialog(QDialog):
     def _count(self):
         ch = self._chosen()
         hits = sum(1 for it in self.plan if it["hit"])
+        boxes = [self._checkable(r) for r in range(self.tbl.rowCount())]
+        boxes = [b for b in boxes if b is not None]
+        ticked = sum(1 for b in boxes if b.checkState() == Qt.Checked)
         in_client = sum(1 for it in ch if it.get("key"))
-        txt = t("ft_summary", len(self.plan), hits, in_client)
+        txt = t("ft_summary", len(self.plan), hits, in_client) + " · " + t("ft_ticked", ticked)
         if self.plan and not self.find.text().strip():
             txt += f' · <span style="color:{C["secondary"]}">{t("ft_hint")}</span>'
         self.summary.setText(txt)
-        self.all_btn.setEnabled(hits > 0)
-        self.none_btn.setEnabled(hits > 0)
+        self.all_btn.setEnabled(ticked < len(boxes))
+        self.none_btn.setEnabled(ticked > 0)
         self.go.setText(t("ft_go", len(ch)))
         self.go.setEnabled(bool(ch))
 
