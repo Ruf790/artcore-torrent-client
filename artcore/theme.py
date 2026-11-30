@@ -230,10 +230,16 @@ def apply(app: QApplication, mode: str, style: str | None = None, mica: bool | N
     c["ic_add"] = "#ffffff"
     c["head_ic"] = "#ffffff" if current_style == "vivid" else c["secondary"]
     c["head_logo"] = "#ffffff" if colourful else c["primary_text"]
+    c["tool_ic"] = c["head_ic"]              # icon buttons by the search field (not on the head card)
+    c["head_quit"] = c["danger"]
+    c["head_link"] = c["secondary"]
+    c["head_ok"] = c["success"]
     if current_style == "material":          # light button / transparent logo box: white icons would vanish
         c["ic_add"] = c["fab_text"]
         c["head_logo"] = c["primary"]
     if current_style == "red":               # white icons on the red bar, red ones on white buttons
+        c["tool_ic"] = c["secondary"]
+        c["head_quit"] = c["head_link"] = c["head_ok"] = "#ffffff"
         c["head_ic"] = "#ffffff"
         c["head_logo"] = "#ffffff"
         c["ic_magnet"] = c["ic_create"] = c["primary"]
