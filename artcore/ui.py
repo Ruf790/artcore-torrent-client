@@ -4240,16 +4240,16 @@ class FolderTrackersDialog(QDialog):
             ck.setFlags((Qt.ItemIsUserCheckable | Qt.ItemIsEnabled) if it["hit"] else Qt.ItemIsEnabled)
             ck.setCheckState(Qt.Checked if it["hit"] else Qt.Unchecked)
             self.tbl.setItem(r, 0, ck)
-            name = os.path.relpath(it["path"], folder) if folder else it["path"]
-            f = self.QTableWidgetItem(name)
-            f.setIcon(icon("fa6s.file", "primary" if it["hit"] else "secondary"))
-            f.setToolTip(it["path"])
+            fname = os.path.relpath(it["path"], folder) if folder else it["path"]
+            title = it["tf"].name if it["tf"] is not None and it["tf"].name else os.path.basename(fname)
             it["key"] = ""
             if it["tf"] is not None:
                 h1, h2 = it["tf"].old_hashes()
                 it["key"] = h1 if h1 in keys else h2 if h2 in keys else ""
-                if it["key"]:
-                    f.setText(name + "   ·  " + t("ft_in_client"))
+            # the torrent's own name on top, the file below (files named by hash say nothing)
+            f = self.QTableWidgetItem(title + ("   ·  " + t("ft_in_client") if it["key"] else "") + "\n" + fname)
+            f.setIcon(icon("fa6s.file", "primary" if it["hit"] else "secondary"))
+            f.setToolTip(f"{title}\n{it['path']}")
             self.tbl.setItem(r, 1, f)
             if it["error"]:
                 a = self.QTableWidgetItem(t("ft_bad", it["error"]))
