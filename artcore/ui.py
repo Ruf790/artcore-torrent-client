@@ -2189,6 +2189,9 @@ class SettingsDialog(QDialog):
         form.addRow(t("set_export"), erow)
         edrow, self.export_done = folder_row(self, cfg.get("export_done_dir", ""))
         form.addRow(t("set_export_done"), edrow)
+        self.export_drop = QCheckBox(t("set_export_drop"))
+        self.export_drop.setChecked(cfg.get("export_drop", True))
+        form.addRow(self.export_drop)
         form.addRow(note(t("set_export_hint")))
         form.addRow(_section(t("sp_watch"), None))
         wrow, self.watch = folder_row(self, cfg.get("watch_dir", ""))
@@ -2669,6 +2672,7 @@ class SettingsDialog(QDialog):
                  watch_dir=self.watch.text().strip(), watch_category=self.watch_cat.currentData() or "",
                  move_done_dir=self.move_done.text().strip(), move_done_by_category=self.move_bycat.isChecked(),
                  export_dir=self.export_dir.text().strip(), export_done_dir=self.export_done.text().strip(),
+                 export_drop=self.export_drop.isChecked(),
                  bind_interface=self.iface.currentData() or "", encryption=self.enc.currentData(),
                  ip_filter=self.ipf.text().strip(), geoip=self.geoip.isChecked(),
                  theme=("system", "light", "dark")[self.theme.currentIndex()],
@@ -7221,6 +7225,7 @@ class MainWindow(QMainWindow):
         box.check.setChecked(with_files)
         if box.exec() == 0:
             files = box.checked()
+            self.engine.drop_export_copies(keys)         # their copies in Settings → Folders → Copies .torrent
             for k in keys:
                 self.engine.remove(k, delete_files=files)
             self.tick()

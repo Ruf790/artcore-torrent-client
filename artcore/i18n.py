@@ -1366,6 +1366,8 @@ STRINGS = {
     "sp_export":       ("Копии .torrent",                    "Copies of .torrent files"),
     "set_export":      ("Копировать .torrent добавленных в",  "Copy .torrent of added to"),
     "set_export_done": ("Копировать .torrent скачанных в",   "Copy .torrent of finished to"),
+    "set_export_drop": ("Удалять копию .torrent, когда торрент убран из клиента",
+                        "Delete the .torrent copy when the torrent is removed from the client"),
     "set_export_hint": ("Пусто — выключено. Сохраняются текущие трекеры (с passkey), комментарий и дата создания; "
                         "для magnet — когда загрузятся метаданные.",
                         "Empty = off. The current trackers (with passkey), comment and creation date are kept; "
