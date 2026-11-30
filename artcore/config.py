@@ -87,6 +87,7 @@ DEFAULTS = {
     "first_last_first":    False,   # new torrents: first and last piece of every file first (previews, indexes)
     "export_dir":       "",         # copy the .torrent of every added torrent here, "" = off
     "export_done_dir":  "",         # … of every finished download here
+    "export_drop":      True,       # removing a torrent from the client also deletes its copies there
     # Settings → Advanced → Disk & cache (libtorrent defaults)
     "preallocate":      False,      # reserve full file size when a torrent is added
     "disk_write_mode":  "mmap",     # mmap | auto | pwrite (pwrite = less "memory" in Task Manager)

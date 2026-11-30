@@ -2040,6 +2040,43 @@ class Engine:
         except Exception as e:
             self._log("error", f".torrent → {folder}: {e}")
 
+    def drop_export_copies(self, keys: list[str]) -> list[str]:
+        """Settings → Folders: a torrent removed from the client loses its .torrent copies in both copy
+        folders too. Matched by info hash (not by name), so a renamed copy or one with a replaced passkey
+        is found as well; its .torrent.bak goes with it. Returns the deleted paths."""
+        if not keys or not self.cfg.get("export_drop", True):
+            return []
+        from . import tedit
+        want = {k.lower() for k in keys if k}
+        folders = []
+        for ck in ("export_dir", "export_done_dir"):
+            f = self.cfg.get(ck, "")
+            if f and os.path.isdir(f) and os.path.normcase(os.path.abspath(f)) not in \
+                    [os.path.normcase(os.path.abspath(x)) for x in folders]:
+                folders.append(f)
+        gone = []
+        for folder in folders:
+            for path in tedit.folder_torrents(folder, recursive=False):
+                try:
+                    with open(path, "rb") as fh:
+                        h1, h2 = tedit.TorrentFile(fh.read(), path).old_hashes()
+                except Exception:
+                    continue
+                if (h1 and h1 in want) or (h2 and (h2 in want or h2[:40] in want)):
+                    try:
+                        os.remove(path)
+                        gone.append(path)
+                    except OSError as e:
+                        self._log("error", f".torrent ✕ {path}: {e}")
+                        continue
+                    try:
+                        os.remove(path + ".bak")
+                    except OSError:
+                        pass
+        for p in gone:
+            self._log("torrent", f".torrent ✕ {p}")
+        return gone
+
     def trackers_raw(self, key: str) -> list[tuple[str, int]]:
         """Full tracker URLs (with passkey) for the editor."""
         h = self.handles.get(key)

@@ -232,8 +232,9 @@ STRINGS = {
                         "Files: <b>{0}</b> · matches: <b>{1}</b> · in the client: <b>{2}</b>"),
     "ft_all":          ("Отметить все", "Tick all"),
     "ft_none":         ("Снять все", "Untick all"),
-    "ft_hint":         ("введите, что найти — файлы с совпадением отметятся сами",
-                        "type what to find — matching files get ticked by themselves"),
+    "ft_ticked":       ("отмечено: <b>{0}</b>", "ticked: <b>{0}</b>"),
+    "ft_hint":         ("введите, что найти — заменится в отмеченных файлах с совпадением",
+                        "type what to find — it is replaced in the ticked files that match"),
     "ft_go":           ("Заменить в файлах: {0}", "Replace in {0} files"),
     "ft_done":         ("Заменено в файлах: {0}, у торрентов в клиенте: {1}", "Replaced in {0} files, in {1} torrents of the client"),
     "te_dont_save":    ("Не сохранять", "Don't save"),
@@ -1365,6 +1366,8 @@ STRINGS = {
     "sp_export":       ("Копии .torrent",                    "Copies of .torrent files"),
     "set_export":      ("Копировать .torrent добавленных в",  "Copy .torrent of added to"),
     "set_export_done": ("Копировать .torrent скачанных в",   "Copy .torrent of finished to"),
+    "set_export_drop": ("Удалять копию .torrent, когда торрент убран из клиента",
+                        "Delete the .torrent copy when the torrent is removed from the client"),
     "set_export_hint": ("Пусто — выключено. Сохраняются текущие трекеры (с passkey), комментарий и дата создания; "
                         "для magnet — когда загрузятся метаданные.",
                         "Empty = off. The current trackers (with passkey), comment and creation date are kept; "
