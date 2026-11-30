@@ -4141,6 +4141,7 @@ class FolderTrackersDialog(QDialog):
         _theme_title_bar(self)
         self.win = win
         self.plan: list[dict] = []
+        self._off: set[str] = set()                      # files the user unticked — kept across re-scans
         self.setWindowTitle(t("ft_title"))
         self.setMinimumSize(980, 640)
         outer = QVBoxLayout(self)
@@ -4191,6 +4192,13 @@ class FolderTrackersDialog(QDialog):
         self.bak.setChecked(True)
         self.client = QCheckBox(t("ft_client"))
         self.client.setChecked(True)
+        self.all_btn = QPushButton(icon("fa6s.square-check", "primary"), t("ft_all"))
+        self.all_btn.clicked.connect(lambda: self._check_all(True))
+        self.none_btn = QPushButton(icon("fa6s.square-minus", "secondary"), t("ft_none"))
+        self.none_btn.clicked.connect(lambda: self._check_all(False))
+        opts.addWidget(self.all_btn)
+        opts.addWidget(self.none_btn)
+        opts.addSpacing(12)
         opts.addWidget(self.bak)
         opts.addWidget(self.client)
         opts.addStretch()
@@ -4216,7 +4224,11 @@ class FolderTrackersDialog(QDialog):
             w.textChanged.connect(lambda *_: self._timer.start())
         self.mode.currentIndexChanged.connect(lambda *_: self._timer.start())
         self.sub.toggled.connect(lambda *_: self._timer.start())
-        self.tbl.itemChanged.connect(lambda *_: self._count())
+        self.tbl.itemChanged.connect(self._item_changed)
+        self._pressed = None                             # (row, state) at mouse press — to tell a box hit from a miss
+        self.tbl.viewport().installEventFilter(self)      # press and double-click both (pressed() skips the latter)
+        self.tbl.cellClicked.connect(self._cell_clicked)
+        self.tbl.horizontalHeader().sectionClicked.connect(self._header_clicked)
         self._refresh()
 
     def _pick(self):
@@ -4237,8 +4249,11 @@ class FolderTrackersDialog(QDialog):
         gray = QColor(C["secondary"])
         for r, it in enumerate(self.plan):
             ck = self.QTableWidgetItem()
-            ck.setFlags((Qt.ItemIsUserCheckable | Qt.ItemIsEnabled) if it["hit"] else Qt.ItemIsEnabled)
-            ck.setCheckState(Qt.Checked if it["hit"] else Qt.Unchecked)
+            if it["hit"]:                                # only a file that changes gets a working check box;
+                ck.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+                ck.setCheckState(Qt.Unchecked if it["path"] in self._off else Qt.Checked)
+            else:                                        # the rest show none (a dead box looked clickable)
+                ck.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             self.tbl.setItem(r, 0, ck)
             name = os.path.relpath(it["path"], folder) if folder else it["path"]
             f = self.QTableWidgetItem(name)
@@ -4271,6 +4286,52 @@ class FolderTrackersDialog(QDialog):
         self.tbl.blockSignals(False)
         self._count()
 
+    def _checkable(self, r: int):
+        ck = self.tbl.item(r, 0)
+        return ck if ck is not None and ck.flags() & Qt.ItemIsUserCheckable else None
+
+    def _item_changed(self, item):
+        if item.column() == 0 and item.flags() & Qt.ItemIsUserCheckable and item.row() < len(self.plan):
+            path = self.plan[item.row()]["path"]
+            if item.checkState() == Qt.Checked:
+                self._off.discard(path)
+            else:
+                self._off.add(path)
+        self._count()
+
+    def eventFilter(self, obj, ev):
+        if obj is self.tbl.viewport() and ev.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick):
+            r = self.tbl.indexAt(ev.position().toPoint()).row()
+            ck = self._checkable(r) if r >= 0 else None
+            self._pressed = (r, ck.checkState()) if ck is not None else None
+        return super().eventFilter(obj, ev)
+
+    def _cell_clicked(self, r: int, c: int):
+        """A click anywhere on a matching row ticks / unticks it. On the box itself Qt has already toggled it,
+        so column 0 is toggled here only when the click missed the small indicator."""
+        ck = self._checkable(r)
+        if ck is None:
+            return
+        if c == 0 and not (self._pressed and self._pressed[0] == r and self._pressed[1] == ck.checkState()):
+            return
+        ck.setCheckState(Qt.Unchecked if ck.checkState() == Qt.Checked else Qt.Checked)
+
+    def _header_clicked(self, c: int):
+        if c == 0:
+            boxes = [self._checkable(r) for r in range(self.tbl.rowCount())]
+            boxes = [b for b in boxes if b is not None]
+            self._check_all(not all(b.checkState() == Qt.Checked for b in boxes))
+
+    def _check_all(self, on: bool):
+        self.tbl.blockSignals(True)
+        for r in range(self.tbl.rowCount()):
+            ck = self._checkable(r)
+            if ck is not None:
+                ck.setCheckState(Qt.Checked if on else Qt.Unchecked)
+                (self._off.discard if on else self._off.add)(self.plan[r]["path"])
+        self.tbl.blockSignals(False)
+        self._count()
+
     def _chosen(self) -> list[dict]:
         return [it for r, it in enumerate(self.plan)
                 if it["hit"] and self.tbl.item(r, 0) is not None and self.tbl.item(r, 0).checkState() == Qt.Checked]
@@ -4279,7 +4340,12 @@ class FolderTrackersDialog(QDialog):
         ch = self._chosen()
         hits = sum(1 for it in self.plan if it["hit"])
         in_client = sum(1 for it in ch if it.get("key"))
-        self.summary.setText(t("ft_summary", len(self.plan), hits, in_client))
+        txt = t("ft_summary", len(self.plan), hits, in_client)
+        if self.plan and not self.find.text().strip():
+            txt += f' · <span style="color:{C["secondary"]}">{t("ft_hint")}</span>'
+        self.summary.setText(txt)
+        self.all_btn.setEnabled(hits > 0)
+        self.none_btn.setEnabled(hits > 0)
         self.go.setText(t("ft_go", len(ch)))
         self.go.setEnabled(bool(ch))
 
