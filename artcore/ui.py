@@ -7007,7 +7007,7 @@ class MainWindow(QMainWindow):
 
     def folder_trackers(self, folder: str = ""):
         """Replace a tracker in every .torrent of a folder (Ctrl+Shift+R)."""
-        d = FolderTrackersDialog(self, folder or self.cfg.get("last_open_dir", ""))
+        d = FolderTrackersDialog(self, folder or self.cfg.get("export_dir", "") or self.cfg.get("last_open_dir", ""))
         d.exec()
         d.deleteLater()
         self.tick()
@@ -7696,6 +7696,7 @@ class MainWindow(QMainWindow):
             old_theme = (self.cfg.get("theme"), self.cfg.get("ui_style"), self.cfg.get("mica"))
             old_net = (self.cfg.get("ip_filter"), self.cfg.get("geoip"))
             old_lang = self.cfg.get("language", "ru")
+            old_export = self.cfg.get("export_dir", "")
             self.cfg.update(new_cfg)
             config.save(self.cfg)
             self.toast("success", t("toast_settings"))
@@ -7720,6 +7721,24 @@ class MainWindow(QMainWindow):
             if self.cfg.get("language", "ru") != old_lang:
                 self._mark_lang()
                 QTimer.singleShot(0, self.ask_restart)      # after the settings window has closed
+            new_export = self.cfg.get("export_dir", "")
+            if new_export and new_export != old_export and self.engine.handles:
+                # the copies folder only gets torrents added from now on — offer the ones already here
+                QTimer.singleShot(0, lambda f=new_export: self._export_existing(f))
+
+    def _export_existing(self, folder: str) -> None:
+        keys = list(self.engine.handles)
+        if QMessageBox.question(self, APP_TITLE, t("exp_existing_q", len(keys), folder)) != QMessageBox.Yes:
+            return
+        saved = failed = 0
+        for k in keys:
+            try:
+                self.engine.export_torrent(k, folder)      # the same file already there is kept, not doubled
+                saved += 1
+            except Exception:
+                failed += 1                                # a magnet without metadata yet
+        self.toast("success", t("exp_existing_done", saved, folder) + (f" · {t('exp_existing_skip', failed)}"
+                                                                         if failed else ""))
 
     # ── refresh ────────────────────────────────────────────────
     def tick(self):

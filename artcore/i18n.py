@@ -198,6 +198,12 @@ STRINGS = {
     "te_saved":        ("Сохранён .torrent: {0}", ".torrent saved: {0}"),
     "te_save_failed":  ("Не удалось сохранить: {0}", "Could not save: {0}"),
     "te_bad":          ("Это не .torrent-файл или он повреждён: {0}", "Not a .torrent file, or it is damaged: {0}"),
+    "exp_existing_q":  ("Папка копий .torrent пополняется только новыми торрентами.\n\nСохранить туда сейчас .torrent "
+                        "уже добавленных ({0})?\n{1}",
+                        "The .torrent copies folder only gets torrents added from now on.\n\nSave the .torrent of the "
+                        "{0} torrents already here into it now?\n{1}"),
+    "exp_existing_done": ("Сохранено .torrent: {0} → {1}", "Saved {0} .torrent files → {1}"),
+    "exp_existing_skip": ("без метаданных пропущено: {0}", "{0} without metadata skipped"),
     "ft_title":        ("Замена трекеров в папке", "Replace trackers in a folder"),
     "ft_btn":          ("Замена в папке…", "Replace in a folder…"),
     "ft_banner":       ("Новый passkey или домен во всех .torrent-файлах папки разом. Хеши не меняются — раздачи остаются теми же",
