@@ -2191,7 +2191,13 @@ class SettingsDialog(QDialog):
         form.addRow(t("set_export_done"), edrow)
         self.export_drop = QCheckBox(t("set_export_drop"))
         self.export_drop.setChecked(cfg.get("export_drop", True))
-        form.addRow(self.export_drop)
+        orph = QPushButton(icon("fa6s.broom", "warning"), t("oc_btn"))
+        orph.clicked.connect(self._orphan_copies)
+        drow = QHBoxLayout()
+        drow.addWidget(self.export_drop)
+        drow.addStretch()
+        drow.addWidget(orph)
+        form.addRow(drow)
         form.addRow(note(t("set_export_hint")))
         form.addRow(_section(t("sp_watch"), None))
         wrow, self.watch = folder_row(self, cfg.get("watch_dir", ""))
@@ -2545,6 +2551,13 @@ class SettingsDialog(QDialog):
         it = self._items.get(key)
         if it is not None:
             self.nav.setCurrentItem(it)
+
+    def _orphan_copies(self):
+        """Copies .torrent: list copies whose torrent is gone from the client (folders as typed here)."""
+        eng = getattr(self.parent(), "engine", None)
+        if eng is None:
+            return
+        OrphanCopiesDialog(self, eng, [self.export_dir.text().strip(), self.export_done.text().strip()]).exec()
 
     def _apply(self):
         if self.on_apply is not None:
@@ -4131,6 +4144,134 @@ class TorrentEditorDialog(QDialog):
                 if self._ask_save():
                     self.load_file(p)
                 return
+
+
+class OrphanCopiesDialog(QDialog):
+    """Settings → Folders → Copies .torrent: copies whose torrent is no longer in the client (removed before
+    1.0.62 deleted copies on remove). Ticked ones are deleted or moved to a _removed subfolder."""
+
+    def __init__(self, parent, engine, folders: list[str]):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QTableWidget, QTableWidgetItem
+        _theme_title_bar(self)
+        self.setWindowTitle(t("oc_title"))
+        self.setMinimumSize(820, 520)
+        self.paths = engine.orphan_copies(folders)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(18, 14, 18, 16)
+        lay.setSpacing(10)
+        lay.addWidget(_blue_banner(t("oc_title"), t("oc_banner"), "fa6s.broom"))
+        self.tbl = QTableWidget(len(self.paths), 3)
+        self.tbl.setHorizontalHeaderLabels(["", t("ft_file"), t("oc_folder")])
+        self.tbl.verticalHeader().hide()
+        self.tbl.setShowGrid(False)
+        self.tbl.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.tbl.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.tbl.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.tbl.setColumnWidth(0, 30)
+        self.tbl.setColumnWidth(2, 260)
+        for r, p in enumerate(self.paths):
+            ck = QTableWidgetItem()
+            ck.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            ck.setCheckState(Qt.Checked)
+            self.tbl.setItem(r, 0, ck)
+            f = QTableWidgetItem(os.path.basename(p))
+            f.setIcon(icon("fa6s.file", "secondary"))
+            f.setToolTip(p)
+            self.tbl.setItem(r, 1, f)
+            self.tbl.setItem(r, 2, QTableWidgetItem(os.path.dirname(p)))
+        self.tbl.itemChanged.connect(lambda *_: self._count())
+        self.tbl.cellClicked.connect(self._cell_clicked)
+        self.tbl.viewport().installEventFilter(self)
+        self._pressed = None
+        lay.addWidget(self.tbl, 1)
+        opts = QHBoxLayout()
+        self.all_btn = QPushButton(icon("fa6s.square-check", "primary"), t("ft_all"))
+        self.all_btn.clicked.connect(lambda: self._check_all(True))
+        self.none_btn = QPushButton(icon("fa6s.square-minus", "secondary"), t("ft_none"))
+        self.none_btn.clicked.connect(lambda: self._check_all(False))
+        opts.addWidget(self.all_btn)
+        opts.addWidget(self.none_btn)
+        opts.addStretch()
+        lay.addLayout(opts)
+        bot = QHBoxLayout()
+        self.summary = QLabel()
+        self.summary.setTextFormat(Qt.RichText)
+        bot.addWidget(self.summary, 1)
+        cancel = QPushButton(t("cancel"))
+        cancel.clicked.connect(self.reject)
+        self.move_btn = QPushButton(icon("fa6s.folder-minus", "primary"), "")
+        self.move_btn.clicked.connect(lambda: self._apply(move=True))
+        self.del_btn = QPushButton(icon("fa6s.trash-can", "danger"), "")
+        self.del_btn.clicked.connect(lambda: self._apply(move=False))
+        bot.addWidget(cancel)
+        bot.addWidget(self.move_btn)
+        bot.addWidget(self.del_btn)
+        lay.addLayout(bot)
+        self._count()
+
+    def eventFilter(self, obj, ev):
+        if obj is self.tbl.viewport() and ev.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick):
+            r = self.tbl.indexAt(ev.position().toPoint()).row()
+            self._pressed = (r, self.tbl.item(r, 0).checkState()) if r >= 0 else None
+        return super().eventFilter(obj, ev)
+
+    def _cell_clicked(self, r: int, c: int):
+        ck = self.tbl.item(r, 0)
+        if ck is None or (c == 0 and not (self._pressed and self._pressed == (r, ck.checkState()))):
+            return
+        ck.setCheckState(Qt.Unchecked if ck.checkState() == Qt.Checked else Qt.Checked)
+
+    def _check_all(self, on: bool):
+        self.tbl.blockSignals(True)
+        for r in range(self.tbl.rowCount()):
+            self.tbl.item(r, 0).setCheckState(Qt.Checked if on else Qt.Unchecked)
+        self.tbl.blockSignals(False)
+        self._count()
+
+    def _chosen(self) -> list[str]:
+        return [p for r, p in enumerate(self.paths) if self.tbl.item(r, 0).checkState() == Qt.Checked]
+
+    def _count(self):
+        n = len(self._chosen())
+        self.summary.setText(t("oc_summary", len(self.paths), n) if self.paths else t("oc_none"))
+        self.move_btn.setText(t("oc_move", n))
+        self.del_btn.setText(t("oc_delete", n))
+        for b in (self.move_btn, self.del_btn):
+            b.setEnabled(n > 0)
+        self.all_btn.setEnabled(n < len(self.paths))
+        self.none_btn.setEnabled(n > 0)
+
+    def _apply(self, move: bool):
+        import shutil
+        ch = self._chosen()
+        if not move and QMessageBox.question(self, t("oc_title"), t("oc_confirm", len(ch))) != QMessageBox.Yes:
+            return
+        done, errors = 0, []
+        for p in ch:
+            try:
+                if move:
+                    dst_dir = os.path.join(os.path.dirname(p), "_removed")
+                    os.makedirs(dst_dir, exist_ok=True)
+                    base, ext = os.path.splitext(os.path.basename(p))
+                    dst, n = os.path.join(dst_dir, base + ext), 2
+                    while os.path.exists(dst):
+                        dst, n = os.path.join(dst_dir, f"{base} ({n}){ext}"), n + 1
+                    shutil.move(p, dst)
+                    if os.path.exists(p + ".bak"):
+                        shutil.move(p + ".bak", dst + ".bak")
+                else:
+                    os.remove(p)
+                    if os.path.exists(p + ".bak"):
+                        os.remove(p + ".bak")
+                done += 1
+            except OSError as e:
+                errors.append(f"{os.path.basename(p)}: {e}")
+        msg = t("oc_moved" if move else "oc_deleted", done)
+        if errors:
+            msg += "\n\n" + "\n".join(errors[:8])
+        QMessageBox.information(self, t("oc_title"), msg)
+        self.accept()
 
 
 class FolderTrackersDialog(QDialog):
