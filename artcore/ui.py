@@ -4864,7 +4864,7 @@ class MainWindow(QMainWindow):
         ibtn("fa6s.circle-info", t("about") + " (F1)", self.about_dialog)
         # the window's ✕ only hides it to the tray — a visible way to really quit
         qb = ibtn("fa6s.power-off", t("quit") + " (Ctrl+Q)", self.request_quit)
-        self._themed_icon(qb.setIcon, "fa6s.power-off", "danger")
+        self._themed_icon(qb.setIcon, "fa6s.power-off", "head_quit")
         a = QAction(self); a.setShortcut(QKeySequence("F1")); a.triggered.connect(self.about_dialog)
         self.addAction(a)
         a = QAction(self); a.setShortcut(QKeySequence("Ctrl+T"))
@@ -4981,8 +4981,9 @@ class MainWindow(QMainWindow):
             if slot:
                 b.setCursor(Qt.PointingHandCursor)
                 b.clicked.connect(slot)
-            if name:
-                self._themed_icon(b.setIcon, name, colour)
+            if name:                         # ArtCore Red: white icons on the dark red status bar
+                self._themed_icon(lambda ic, b=b, n=name: b.setIcon(
+                    icon(n, "#ffffff") if theme.current_style == "red" else ic), name, colour)
             sb.addPermanentWidget(b)
             return b
         self.sb_dht = item("fa6s.diagram-project", "info", t("sb_dht_tip"))
@@ -5101,7 +5102,7 @@ class MainWindow(QMainWindow):
         self.sb_btn.setCursor(Qt.PointingHandCursor)
         self.sb_btn.setIconSize(QSize(15, 15))
         self.sb_btn.clicked.connect(lambda on: self.set_sidebar(on))
-        self._themed_icon(self.sb_btn.setIcon, "fa6s.table-columns", "head_ic")
+        self._themed_icon(self.sb_btn.setIcon, "fa6s.table-columns", "tool_ic")
         lay.addWidget(self.sb_btn)
         self.compact_btn = QToolButton()
         self.compact_btn.setObjectName("iconBtn")
@@ -5110,7 +5111,7 @@ class MainWindow(QMainWindow):
         self.compact_btn.setCursor(Qt.PointingHandCursor)
         self.compact_btn.setIconSize(QSize(15, 15))
         self.compact_btn.clicked.connect(lambda on: self.set_compact(on))
-        self._themed_icon(self.compact_btn.setIcon, "fa6s.bars", "head_ic")
+        self._themed_icon(self.compact_btn.setIcon, "fa6s.bars", "tool_ic")
         lay.addWidget(self.compact_btn)
 
         self.search = QLineEdit()
@@ -5129,7 +5130,7 @@ class MainWindow(QMainWindow):
         self.fs_btn.setCursor(Qt.PointingHandCursor)
         self.fs_btn.setIconSize(QSize(15, 15))
         self.fs_btn.clicked.connect(self.file_search)
-        self._themed_icon(self.fs_btn.setIcon, "fa6s.file-circle-question", "head_ic")
+        self._themed_icon(self.fs_btn.setIcon, "fa6s.file-circle-question", "tool_ic")
         lay.addWidget(self.fs_btn)
         self.xl_btn = QToolButton()
         self.xl_btn.setObjectName("iconBtn")
@@ -5137,7 +5138,7 @@ class MainWindow(QMainWindow):
         self.xl_btn.setCursor(Qt.PointingHandCursor)
         self.xl_btn.setIconSize(QSize(15, 15))
         self.xl_btn.clicked.connect(self.export_list)
-        self._themed_icon(self.xl_btn.setIcon, "fa6s.file-excel", "head_ic")
+        self._themed_icon(self.xl_btn.setIcon, "fa6s.file-excel", "tool_ic")
         lay.addWidget(self.xl_btn)
         self.sort_btn = QToolButton()          # Material: sorting (the table header is hidden there)
         self.sort_btn.setObjectName("iconBtn")
@@ -5145,7 +5146,7 @@ class MainWindow(QMainWindow):
         self.sort_btn.setIconSize(QSize(18, 18))
         self.sort_btn.setToolTip(t("material_sort"))
         self.sort_btn.setPopupMode(QToolButton.InstantPopup)
-        self._themed_icon(self.sort_btn.setIcon, "fa6s.arrow-down-wide-short", "head_ic")
+        self._themed_icon(self.sort_btn.setIcon, "fa6s.arrow-down-wide-short", "tool_ic")
         self._build_sort_menu()
         self.sort_btn.hide()
         lay.addWidget(self.sort_btn)
@@ -5155,7 +5156,7 @@ class MainWindow(QMainWindow):
         self.link_btn.setIconSize(QSize(18, 18))
         self.link_btn.setToolTip(t("material_add_link"))
         self.link_btn.clicked.connect(self.add_magnet_dialog)
-        self._themed_icon(self.link_btn.setIcon, "fa6s.link", "head_ic")
+        self._themed_icon(self.link_btn.setIcon, "fa6s.link", "tool_ic")
         self.link_btn.hide()
         lay.insertWidget(lay.indexOf(self.sort_btn), self.link_btn)
         self.rss_btn = QToolButton()           # Material: RSS feeds
@@ -5164,7 +5165,7 @@ class MainWindow(QMainWindow):
         self.rss_btn.setIconSize(QSize(18, 18))
         self.rss_btn.setToolTip(t("rss_title"))
         self.rss_btn.clicked.connect(self.rss_dialog)
-        self._themed_icon(self.rss_btn.setIcon, "fa6s.rss", "head_ic")
+        self._themed_icon(self.rss_btn.setIcon, "fa6s.rss", "tool_ic")
         self.rss_btn.hide()
         lay.insertWidget(lay.indexOf(self.sort_btn), self.rss_btn)
         self.more_btn = QToolButton()          # Material: the rest of the toolbar lives in this menu
@@ -5172,7 +5173,7 @@ class MainWindow(QMainWindow):
         self.more_btn.setCursor(Qt.PointingHandCursor)
         self.more_btn.setIconSize(QSize(18, 18))
         self.more_btn.setPopupMode(QToolButton.InstantPopup)
-        self._themed_icon(self.more_btn.setIcon, "fa6s.ellipsis-vertical", "head_ic")
+        self._themed_icon(self.more_btn.setIcon, "fa6s.ellipsis-vertical", "tool_ic")
         mm = QMenu(self.more_btn)
         # Flud+: resume all, pause all, queue, status, settings, shutdown
         mm.addAction(icon("fa6s.play", "success"), t("start_all"), lambda: self.start_keys(list(self.engine.handles)))
@@ -7869,10 +7870,10 @@ class MainWindow(QMainWindow):
         if config.is_portable():
             parts.insert(2, t("meta_portable"))
         if self.engine.bans:
-            parts.append(f'<a href="bans" style="color:{C["secondary"]};text-decoration:none">'
+            parts.append(f'<a href="bans" style="color:{C.get("head_link", C["secondary"])};text-decoration:none">'
                          f'{t("meta_bans", len(self.engine.bans))}</a>')
         if self.cfg.get("alt_on"):
-            parts.append(f'<span style="color:{C["success"]}">&#128034; {t("meta_alt")}</span>')
+            parts.append(f'<span style="color:{C.get("head_ok", C["success"])}">&#128034; {t("meta_alt")}</span>')
         elif sched:
             parts.append(f'<span style="color:{C["warning_text"]}">&#9200; {t("meta_sched")}</span>')
         bind = self.cfg.get("bind_interface", "")
