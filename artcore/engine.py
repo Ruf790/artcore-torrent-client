@@ -2077,6 +2077,29 @@ class Engine:
             self._log("torrent", f".torrent ✕ {p}")
         return gone
 
+    def orphan_copies(self, folders: list[str]) -> list[str]:
+        """.torrent files in the copy folders (top level, as they are written) whose torrent is no longer in
+        the client — matched by info hash, like drop_export_copies. Unreadable files are left out."""
+        from . import tedit
+        have = {k.lower() for k in self.handles}
+        seen, out = set(), []
+        for folder in folders:
+            if not folder or not os.path.isdir(folder):
+                continue
+            norm = os.path.normcase(os.path.abspath(folder))
+            if norm in seen:
+                continue
+            seen.add(norm)
+            for path in tedit.folder_torrents(folder, recursive=False):
+                try:
+                    with open(path, "rb") as fh:
+                        h1, h2 = tedit.TorrentFile(fh.read(), path).old_hashes()
+                except Exception:
+                    continue
+                if not ((h1 and h1 in have) or (h2 and (h2 in have or h2[:40] in have))):
+                    out.append(path)
+        return out
+
     def trackers_raw(self, key: str) -> list[tuple[str, int]]:
         """Full tracker URLs (with passkey) for the editor."""
         h = self.handles.get(key)

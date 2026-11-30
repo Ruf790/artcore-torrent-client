@@ -1368,6 +1368,19 @@ STRINGS = {
     "set_export_done": ("Копировать .torrent скачанных в",   "Copy .torrent of finished to"),
     "set_export_drop": ("Удалять копию .torrent, когда торрент убран из клиента",
                         "Delete the .torrent copy when the torrent is removed from the client"),
+    "oc_btn":          ("Убрать лишние копии…", "Clean up stale copies…"),
+    "oc_title":        ("Лишние копии .torrent", "Stale .torrent copies"),
+    "oc_banner":       ("Копии торрентов, которых уже нет в клиенте (сравнение по хешу). Отмеченные можно удалить "
+                        "или перенести в подпапку _removed", "Copies of torrents no longer in the client (matched by "
+                        "hash). The ticked ones can be deleted or moved to a _removed subfolder"),
+    "oc_folder":       ("Папка", "Folder"),
+    "oc_summary":      ("Нет в клиенте: <b>{0}</b> · отмечено: <b>{1}</b>", "Not in the client: <b>{0}</b> · ticked: <b>{1}</b>"),
+    "oc_none":         ("Лишних копий нет — все .torrent есть в клиенте", "No stale copies — every .torrent is in the client"),
+    "oc_move":         ("В _removed: {0}", "Move to _removed: {0}"),
+    "oc_delete":       ("Удалить: {0}", "Delete: {0}"),
+    "oc_confirm":      ("Удалить {0} .torrent-файлов насовсем?", "Delete {0} .torrent files for good?"),
+    "oc_moved":        ("Перенесено в _removed: {0}", "Moved to _removed: {0}"),
+    "oc_deleted":      ("Удалено: {0}", "Deleted: {0}"),
     "set_export_hint": ("Пусто — выключено. Сохраняются текущие трекеры (с passkey), комментарий и дата создания; "
                         "для magnet — когда загрузятся метаданные.",
                         "Empty = off. The current trackers (with passkey), comment and creation date are kept; "
