@@ -5,6 +5,7 @@ restart, and exposes a small API the UI calls from its timer.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import time
@@ -2527,7 +2528,16 @@ class Engine:
         for t in h.trackers():
             url = t["url"]
             children = []
-            for ep in t.get("endpoints", []):
+            eps = t.get("endpoints", [])
+            # libtorrent announces from every local address it listens on (0.0.0.0 / [::] are
+            # expanded per interface). From loopback (127.0.0.1) and link-local IPv6 (fe80::)
+            # an internet tracker is unreachable, so those rows only showed red errors.
+            # Hide them when the tracker is not local itself and a real interface is there too.
+            if not _is_local_host(url):
+                real = [ep for ep in eps if not _is_local_addr((ep.get("local_address") or ("", 0))[0])]
+                if real:
+                    eps = real
+            for ep in eps:
                 addr = ep.get("local_address") or ("", 0)
                 for i, ih in enumerate(ep.get("info_hashes", [])[:2]):
                     if not has[i]:
@@ -2863,6 +2873,25 @@ def _left(t, now: float) -> int:
 
 
 _STATUS_RANK = {"working": 0, "updating": 1, "tracker_error": 2, "not_working": 3, "not_contacted": 4}
+
+
+def _is_local_addr(ip: str) -> bool:
+    """Loopback or link-local address (127.0.0.1, ::1, fe80::…%16): no route to the internet."""
+    try:
+        a = ipaddress.ip_address(str(ip).split("%", 1)[0])
+    except ValueError:
+        return False
+    return a.is_loopback or a.is_link_local
+
+
+def _is_local_host(url: str) -> bool:
+    """The tracker itself is on this machine / this link (then local announces are legitimate)."""
+    from urllib.parse import urlsplit
+    try:
+        host = urlsplit(url).hostname or ""
+    except ValueError:
+        return False
+    return host == "localhost" or _is_local_addr(host)
 
 
 def _sum_tracker(url: str, tier: int, children: list[dict]) -> dict:
