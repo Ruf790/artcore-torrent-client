@@ -90,6 +90,8 @@ class Engine:
         os.makedirs(self.resume_dir, exist_ok=True)
 
         self.cfg      = cfg
+        self.trashed: list[tuple[str, int, list[str], int]] = []   # finished jobs: name, moved, left on disk, kept
+        self._trash_jobs: list = []
         if cfg.get("random_port"):                 # BitComet's "random port on start"
             import random
             cfg["port"] = random.randint(20000, 60000)
@@ -842,7 +844,54 @@ class Engine:
         h.save_resume_data(lt.torrent_handle.save_info_dict)
         return key
 
-    def remove(self, key: str, delete_files: bool = False) -> None:
+    def _torrent_paths(self, key: str, h) -> tuple[str, list[str]]:
+        """(save folder, the files as they are named on disk) — empty for a magnet without metadata."""
+        ti = h.torrent_file()
+        if ti is None:
+            return h.status().save_path, []
+        fs = ti.files()
+        return h.status().save_path, [self.disk_rel(key, fs, i) for i in range(fs.num_files())
+                                      if not fs.file_flags(i) & lt.file_flags_t.flag_pad_file]
+
+    def _used_by_others(self, key: str, save_path: str, rels: list[str]) -> set[str]:
+        """Files of `key` that another torrent in the list (cross-seed) keeps its data in."""
+        def norm(p):
+            return os.path.normcase(os.path.normpath(p))
+        own = {norm(os.path.join(save_path, r)) for r in rels}
+        tops = {norm(os.path.join(save_path, os.path.normpath(r).split(os.sep)[0])) for r in rels}
+        used = set()
+        for k, h in list(self.handles.items()):
+            if k == key or not h.is_valid():
+                continue
+            sp, theirs = h.status().save_path, None
+            here = norm(sp)
+            if not any(t.startswith(here.rstrip(os.sep) + os.sep) or here == t or here.startswith(t + os.sep) for t in tops):
+                continue                       # another folder altogether
+            _, theirs = self._torrent_paths(k, h)
+            used |= own & {norm(os.path.join(sp, r)) for r in theirs}
+        return used
+
+    def _trash_files(self, key: str, name: str, save_path: str, rels: list[str], used: set[str]) -> None:
+        """In a thread: big folders and files that libtorrent still holds take a while."""
+        import threading
+        from . import trash
+
+        def work():
+            try:
+                paths, prune, kept = trash.plan(save_path, rels, used)
+                left = trash.send(paths, prune, cancelled=lambda: key in self.handles)
+                part = os.path.join(save_path, f".{key}.parts")      # pieces of files that were not wanted
+                if key not in self.handles and os.path.isfile(part):
+                    os.remove(part)
+            except Exception as e:                                   # the files stay where they are
+                paths, left, kept = [], [f"{save_path}: {e}"], 0
+            self.trashed.append((name, len(paths) - len(left), left, kept))
+        th = threading.Thread(target=work, daemon=True, name="trash")
+        self._trash_jobs = [j for j in self._trash_jobs if j.is_alive()] + [th]
+        th.start()
+
+    def remove(self, key: str, delete_files: bool = False, to_trash: bool = False) -> None:
+        """delete_files: also the downloaded files — to_trash: into the Recycle Bin (result in self.trashed)."""
         self.tr_status.pop(key, None)
         self._limited.discard(key)
         self._cross_check.discard(key)
@@ -854,13 +903,21 @@ class Engine:
         if h is None:
             return
         self._to_history(key, h, delete_files)
-        self.ses.remove_torrent(h, lt.options_t.delete_files if delete_files else 0)
+        job = None
+        if delete_files and to_trash:
+            name = h.status().name or key
+            save_path, rels = self._torrent_paths(key, h)
+            if rels:
+                job = (key, name, save_path, rels, self._used_by_others(key, save_path, rels))
+        self.ses.remove_torrent(h, lt.options_t.delete_files if delete_files and not to_trash else 0)
         if self.opts.pop(key, None) is not None:
             self._save_opts()
         try:
             os.remove(self._resume_path(key))
         except FileNotFoundError:
             pass
+        if job:
+            self._trash_files(*job)
 
     # ── history of removed torrents ────────────────────────────
     HISTORY_MAX = 300
@@ -2617,6 +2674,8 @@ class Engine:
         except OSError:
             pass
         self._wait_stopped_announces()
+        for j in self._trash_jobs:       # files on their way to the Recycle Bin
+            j.join(5.0)
 
     def _wait_stopped_announces(self, wait: float = 3.0) -> None:
         """Give the trackers a moment to get our 'stopped' (a private tracker would otherwise list

@@ -298,6 +298,7 @@ QLabel#headIcon {{ background: {c['primary_subtle']}; border-radius: 12px; }}
 /* KPI tiles (.st-kpi--muted) */
 QFrame#kpi {{ background: {c['muted_subtle']}; border: 1px solid {c['border']}; border-radius: 12px; }}
 QLabel#kpiVal {{ font-size: 15pt; font-weight: 700; color: {c['emphasis']}; background: transparent; }}
+QLabel#kpiVal[low="true"] {{ font-size: 12pt; }}
 QLabel#kpiLbl {{ color: {c['secondary']}; font-size: 9pt; background: transparent; }}
 
 /* buttons (.btn .st-pill) */
@@ -305,6 +306,7 @@ QPushButton {{
   background: {c['body_bg']}; color: {c['body']}; border: 1px solid {c['border']};
   border-radius: 15px; padding: 6px 14px; font-weight: 600;
 }}
+QPushButton[bare="true"] {{ padding: 6px 10px; }}
 QPushButton:hover {{ background: {c['tertiary_bg']}; border-color: {c['secondary']}; }}
 QPushButton:pressed {{ background: {c['secondary_bg']}; }}
 QPushButton:disabled {{ color: {c['secondary']}; }}
@@ -766,7 +768,11 @@ QWidget#listHead QToolButton#iconBtn {{ background: transparent; }}
 QHeaderView::section {{ border-bottom: 2px solid {RED_MAIN}; }}
 QTabBar::tab:selected {{ background: {RED_MAIN}; color: #ffffff; border: none; border-radius: 14px; }}
 QStatusBar {{ background: {RED_DEEP}; color: #ffffff; }}
-QStatusBar QLabel, QStatusBar QPushButton, QStatusBar QToolButton {{ color: #ffffff; background: transparent; }}
+QStatusBar QLabel, QStatusBar QPushButton, QStatusBar QToolButton, QStatusBar QToolButton#sbItem {{
+    color: #ffffff; background: transparent; }}
+QStatusBar QToolButton#sbItem {{ border-left: 1px solid {wh.format(60)}; }}
+QStatusBar QToolButton#sbItem:hover {{ background: {wh.format(40)}; color: #ffffff; }}
+QPushButton[bare="true"] {{ padding: 6px 10px; }}
 QFrame#redNow {{ background: {RED_MAIN}; border: none; border-bottom-left-radius: 13px; border-bottom-right-radius: 13px; }}
 QFrame#redNow QLabel {{ background: transparent; color: #ffffff; }}
 QFrame#redNow QLabel#redNowSub {{ color: {wh.format(205)}; }}
