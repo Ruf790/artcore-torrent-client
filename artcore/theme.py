@@ -361,11 +361,11 @@ QComboBox QAbstractItemView {{
 }}
 QCheckBox {{ color: {c['body']}; spacing: 8px; }}
 /* checkboxes like Bootstrap .form-check-input */
-QCheckBox::indicator, QTreeView::indicator, QTableView::indicator {{
+QCheckBox::indicator, QTreeView::indicator, QTableView::indicator, QListWidget::indicator {{
   width: 15px; height: 15px; border: 1px solid {c['secondary']}; border-radius: 4px; background: {c['body_bg']};
 }}
-QCheckBox::indicator:hover, QTreeView::indicator:hover, QTableView::indicator:hover {{ border-color: {c['primary']}; }}
-QCheckBox::indicator:checked, QTreeView::indicator:checked, QTableView::indicator:checked {{
+QCheckBox::indicator:hover, QTreeView::indicator:hover, QTableView::indicator:hover, QListWidget::indicator:hover {{ border-color: {c['primary']}; }}
+QCheckBox::indicator:checked, QTreeView::indicator:checked, QTableView::indicator:checked, QListWidget::indicator:checked {{
   background: {c['primary']}; border-color: {c['primary']}; image: url("{img.get('check', '')}");
 }}
 QTreeView::indicator:indeterminate, QCheckBox::indicator:indeterminate {{
@@ -556,7 +556,7 @@ QComboBox QAbstractItemView {{ border-radius: 8px; padding: 4px;
   selection-background-color: {c['hover']}; selection-color: {c['body']}; }}
 QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{ background: transparent; border-left: none; }}
 QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {{ background: {shade}; }}
-QCheckBox::indicator, QTreeView::indicator, QTableView::indicator {{ border-radius: 4px; border-color: {c['input_edge']}; }}
+QCheckBox::indicator, QTreeView::indicator, QTableView::indicator, QListWidget::indicator {{ border-radius: 4px; border-color: {c['input_edge']}; }}
 
 QTableView, QTableWidget {{ selection-background-color: {c['selection']}; }}
 QTableView::item, QTableWidget::item {{ border-bottom: 1px solid {c['border_soft']}; }}

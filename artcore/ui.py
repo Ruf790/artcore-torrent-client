@@ -2231,6 +2231,13 @@ class SettingsDialog(QDialog):
         self.cats = CategoriesEditor(cfg.get("categories", []))
         form.addRow(self.cats)
 
+        # ── Folders → Rules
+        form = page("ru_page", "fa6s.shuffle", "success", "sp_folders")
+        from .dialogs import AddRulesEditor
+        form.addRow(note(t("ru_hint")))
+        self.add_rules = AddRulesEditor(cfg.get("add_rules", []), lambda: [c["name"] for c in self.cats.categories()])
+        form.addRow(self.add_rules)
+
         # ── Tasks
         form = page("sp_tasks", "fa6s.list-check", "primary")
         form.addRow(_section(t("sp_adding"), None))
@@ -2698,7 +2705,7 @@ class SettingsDialog(QDialog):
                  sched_dl=self.sch_dl.value(), sched_ul=self.sch_ul.value(),
                  alt_dl=self.alt_dl.value(), alt_ul=self.alt_ul.value(),
                  incomplete_ext=self.inc_ext.isChecked(),
-                 categories=self.cats.categories(),
+                 categories=self.cats.categories(), add_rules=self.add_rules.rules(),
                  tracker_rules=self.tr_rules.rules(), ban_bad_peers=self.ban_bad.isChecked(),
                  cross_seed=self.cross.isChecked(),
                  keep_awake=self.awake.isChecked(), keep_awake_seed=self.awake_seed.isChecked(),
@@ -2856,11 +2863,13 @@ class AddTorrentDialog(QDialog):
 
     def __init__(self, cfg: dict, name: str, ti=None, parent=None, cross: dict | None = None,
                  scrape_src: tuple[list[str], bytes] | None = None, meta: dict | None = None,
-                 existing: dict | None = None):
-        """existing: Task properties reuse the 'Basic settings' tab for a torrent already in the
+                 existing: dict | None = None, rule: dict | None = None, rule_path: str = ""):
+        """rule: the rule for new torrents that fits this one — its category and folder are filled in.
+        existing: Task properties reuse the 'Basic settings' tab for a torrent already in the
         client — {"save_path", "progress": {index: 0..1}, "prios": [...]}."""
         super().__init__(parent)
         self.existing = existing
+        self.rule, self.rule_path = rule, rule_path
         _theme_title_bar(self)
         self.setWindowTitle(t("ad_title"))
         self.setWindowIcon(app_icon())
@@ -2928,6 +2937,7 @@ class AddTorrentDialog(QDialog):
             grid.addWidget(self.subfolder, 2, 1, 1, 3)
             grid.setColumnStretch(1, 1)
             bl.addLayout(grid)
+            self._rule_row(bl)
             self.disk = DiskBar()
             bl.addWidget(self.disk)
             if existing is None:
@@ -3106,6 +3116,8 @@ class AddTorrentDialog(QDialog):
             self._scrape_timer.start(200)
         else:
             self.health.hide()
+        if self.rule:
+            self._use_rule()
         self._update()
 
     def _build_material_pages(self, tabs, lay, name, ti, scrape_src):
@@ -3162,6 +3174,7 @@ class AddTorrentDialog(QDialog):
         self.cat.setToolTip(t("cat_menu"))
         prow.addWidget(self.cat)
         bl.addLayout(prow)
+        self._rule_row(bl)
         self.free_lbl = QLabel(); self.free_lbl.setObjectName("meta")
         bl.addWidget(self.free_lbl)
         self.disk = DiskBar(); self.disk.hide()          # kept for _update, the label shows the free space
@@ -3321,6 +3334,26 @@ class AddTorrentDialog(QDialog):
 
     def use_cross(self) -> bool:
         return self.cross_cb is not None and self.cross_cb.isChecked()
+
+    def _use_rule(self) -> None:
+        """Fill in what the matching rule says (the window is complete by now); it can still be changed here."""
+        i = self.cat.findData(self.rule.get("category") or "")
+        if i > 0:
+            self.cat.setCurrentIndex(i)
+        if self.rule_path:
+            self.path.setText(self.rule_path)
+
+    def _rule_row(self, lay) -> None:
+        if not self.rule:
+            return
+        from . import rules
+        text = t("ru_note", rules.title(self.rule))
+        if self.rule.get("tags"):
+            text += " · " + t("ru_note_tags", ", ".join(self.rule["tags"]))
+        lab = QLabel("⚙ " + text)
+        lab.setObjectName("meta")
+        lab.setWordWrap(True)
+        lay.addWidget(lab)
 
     def _cat_changed(self):
         name = self.cat.currentData() or ""
@@ -4877,6 +4910,7 @@ class MainWindow(QMainWindow):
         key("F3", self.file_search)
         key("Ctrl+Shift+E", self.export_list)
         key("Ctrl+Shift+T", self.torrent_editor)
+        key("Ctrl+Shift+D", self.leftovers_dialog)
         key("Ctrl+Shift+R", lambda: self.folder_trackers())
         key("Escape", self.escape)
         key("Ctrl+B", lambda: self.set_sidebar(not self.sidebar.isVisible()))
@@ -4913,6 +4947,29 @@ class MainWindow(QMainWindow):
             dlg.locate.connect(self.locate_file)
         dlg.show(); dlg.raise_(); dlg.activateWindow()
         dlg.q.setFocus(); dlg.q.selectAll()
+
+    def leftovers_dialog(self):
+        """Files in the download folders that no torrent needs."""
+        from .leftdlg import LeftoversDialog
+        LeftoversDialog(self.engine, self.cfg, self).exec()
+        config.save(self.cfg)
+        self.tick()
+
+    def view_file(self, key: str, idx: int):
+        """NFO, texts and pictures of a torrent right in the client; ← / → for its other ones."""
+        from .viewer import ViewerDialog, can_view
+        ready = [(f["path"], self.engine.abs_file_path(key, f["index"]), f["index"])
+                 for f in self.engine.files(key) if f["progress"] >= 1 and can_view(f["path"])]
+        ready = [f for f in ready if os.path.isfile(f[1])]
+        at = next((n for n, f in enumerate(ready) if f[2] == idx), None)
+        if at is not None:
+            ViewerDialog([(n, p) for n, p, _ in ready], at, self).exec()
+
+    def can_view_file(self, key: str, idx: int) -> bool:
+        from .viewer import can_view
+        path = self.engine.abs_file_path(key, idx)
+        return bool(path) and can_view(path) and os.path.isfile(path) \
+            and any(f["index"] == idx and f["progress"] >= 1 for f in self.engine.files(key))
 
     def locate_file(self, key: str, index: int):
         """Select the torrent in the list (dropping filters that hide it) and show the file in "Files"."""
@@ -5075,6 +5132,7 @@ class MainWindow(QMainWindow):
         ibtn("fa6s.clock-rotate-left", t("hist_tip") + " (Ctrl+H)", self.history_dialog)
         ibtn("fa6s.file-import", t("imp_title"), self.import_dialog)
         ibtn("fa6s.file-pen", t("te_title") + " (Ctrl+Shift+T)", lambda: self.torrent_editor())
+        ibtn("fa6s.broom", t("lo_title") + " (Ctrl+Shift+D)", self.leftovers_dialog)
         bk = QToolButton(); bk.setObjectName("iconBtn"); bk.setToolTip(t("bk_tip"))
         bk.setCursor(Qt.PointingHandCursor); bk.setIconSize(QSize(15, 15))
         bk.setPopupMode(QToolButton.InstantPopup)
@@ -5460,6 +5518,7 @@ class MainWindow(QMainWindow):
         mm.addAction(icon("fa6s.folder-tree", "info"), t("ft_title"), lambda: self.folder_trackers())
         mm.addAction(icon("fa6s.rss", "orange"), t("rss_title"), self.rss_dialog)
         mm.addAction(icon("fa6s.file-circle-question"), t("fs_title"), self.file_search)
+        mm.addAction(icon("fa6s.broom", "orange"), t("lo_title"), self.leftovers_dialog)
         mm.addAction(icon("fa6s.file-excel"), t("xl_menu"), self.export_list)
         self.more_btn.setMenu(mm)
         self.more_btn.hide()
@@ -6677,6 +6736,8 @@ class MainWindow(QMainWindow):
         self.files_tbl = widgets.FilesView()
         self.files_tbl.setContextMenuPolicy(Qt.CustomContextMenu)
         self.files_tbl.customContextMenuRequested.connect(self.files_menu)
+        self.files_tbl.itemDoubleClicked.connect(lambda it, _c: self.files_tbl.key and it.data(0, Qt.UserRole) is not None
+                                                 and self.view_file(self.files_tbl.key, it.data(0, Qt.UserRole)))
         self.tr_tbl = widgets.TrackersView()
         self.tr_tbl.setContextMenuPolicy(Qt.CustomContextMenu)
         self.tr_tbl.customContextMenuRequested.connect(self.trackers_menu)
@@ -7185,19 +7246,21 @@ class MainWindow(QMainWindow):
             seq = first_last = None            # None = the defaults from Settings → Tasks
             ti = None if is_magnet else lt.torrent_info(item)
             cross = self.engine.find_cross(ti) if ti is not None and self.cfg.get("cross_seed", True) else None
+            rule = self.engine.rule_for_magnet(item) if is_magnet else self.engine.rule_for_file(item)
+            rule_path = self.engine.rule_path(rule)
             if self.cfg.get("show_add_dialog", True):
                 if is_magnet:
                     atp = lt.parse_magnet_uri(item)
                     ihs = atp.info_hashes
                     ih = (ihs.v1 if ihs.has_v1() else ihs.v2).to_bytes()[:20]
                     d = AddTorrentDialog(self.cfg, atp.name or item[:80], None, self,
-                                         scrape_src=(list(atp.trackers), ih))
+                                         scrape_src=(list(atp.trackers), ih), rule=rule, rule_path=rule_path)
                 else:
                     ihs = ti.info_hashes()
                     ih = (ihs.v1 if ihs.has_v1() else ihs.v2).to_bytes()[:20]
                     d = AddTorrentDialog(self.cfg, ti.name(), ti, self, cross=cross,
                                          scrape_src=([tr.url for tr in ti.trackers()], ih),
-                                         meta=_torrent_meta(item))
+                                         meta=_torrent_meta(item), rule=rule, rule_path=rule_path)
                 self.show_normal()
                 if not d.exec():
                     return
@@ -7210,6 +7273,8 @@ class MainWindow(QMainWindow):
                 category = d.cat.currentData() or ""
                 if not d.use_cross():
                     cross = None
+            elif rule:
+                save_path, category = rule_path or None, self.engine.rule_category(rule)
             seed_mode = False
             if not cross and ti is not None:
                 # files of this torrent already in the folder: check them, or trust them as complete
@@ -7239,6 +7304,7 @@ class MainWindow(QMainWindow):
                                                    sequential=seq, first_last=first_last)
             if category:
                 self.engine.set_category(key, category)
+            self.engine.apply_rule(key, rule, category=False)      # tags; the category is what the window said
             if not cross:
                 used = save_path or self.cfg.get("save_path", "")
                 remember_path(self.cfg, used)
@@ -7284,17 +7350,17 @@ class MainWindow(QMainWindow):
         """BitComet's "Batch download": one window for several torrents."""
         from .panels import BatchAddDialog
         used = sorted({r.save_path for r in self.model.rows})
-        d = BatchAddDialog(self.cfg, items, set(self.engine.handles), used, self)
+        d = BatchAddDialog(self.cfg, items, set(self.engine.handles), used, self, self.engine)
         self.show_normal()
         if not d.exec():
             return
-        folder = d.folder()
+        common = d.folder()
         added, errors = 0, []
         for e in d.selected():
-            it = e["item"]
+            it, folder = e["item"], d.folder_for(e)
             try:
                 if it.startswith("magnet:"):
-                    self.engine.add_magnet(it, save_path=folder, paused=d.paused)
+                    key = self.engine.add_magnet(it, save_path=folder, paused=d.paused)
                 else:
                     exists = d.existing(e)
                     if exists and d.paused:
@@ -7313,15 +7379,16 @@ class MainWindow(QMainWindow):
                             os.remove(it)
                         except OSError:
                             pass
+                self.engine.apply_rule(key, d.rule_of(e))
                 added += 1
                 self.log_event("torrent", t("log_added", e["name"]))
             except Exception as ex:
                 errors.append(f"{e['name']}: {ex}")
         if added:
-            remember_path(self.cfg, folder)
+            remember_path(self.cfg, common)
             config.save(self.cfg)
         self.tick()
-        msg = t("ba_done_later" if d.paused else "ba_done", added, folder)
+        msg = t("ba_done_later" if d.paused else "ba_done", added, common)
         self.statusBar().showMessage(msg, 8000)
         if errors:
             QMessageBox.warning(self, t("ba_title"), "\n".join(errors[:15]))
@@ -8508,6 +8575,8 @@ class MainWindow(QMainWindow):
             return
         m = QMenu(self)
         if len(idxs) == 1:
+            if self.can_view_file(key, idxs[0]):
+                m.addAction(icon("fa6s.eye", "primary"), t("vw_open"), lambda: self.view_file(key, idxs[0]))
             m.addAction(icon("fa6s.file-arrow-up", "primary"), t("file_open"), lambda: self.open_file(key, idxs[0]))
         m.addAction(icon("fa6s.folder-open", "warning"), t("file_show"), lambda: self.show_file(key, idxs[0]))
         self._apps_menu(m, [(key, list(idxs))])

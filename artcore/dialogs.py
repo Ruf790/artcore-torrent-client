@@ -251,6 +251,101 @@ class CategoriesEditor(QWidget):
         return out
 
 
+class AddRulesEditor(QWidget):
+    """Settings → Folders → Rules: what new torrents get by their name or tracker (artcore/rules.py)."""
+    COLS = ("ru_name", "ru_tracker", "ru_cat", "ru_path", "ru_tags")
+
+    def __init__(self, rules: list[dict], categories, parent=None):
+        super().__init__(parent)
+        self.cat_names = categories                 # callable: the category table may have been edited meanwhile
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.tbl = QTableWidget(0, len(self.COLS))
+        self.tbl.setHorizontalHeaderLabels([t(k) for k in self.COLS])
+        self.tbl.verticalHeader().hide()
+        self.tbl.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.tbl.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.tbl.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
+        for c, w in ((0, 130), (1, 74), (2, 112), (4, 68)):
+            self.tbl.setColumnWidth(c, w)
+        self.tbl.setMinimumHeight(230)
+        self.tbl.horizontalHeaderItem(0).setToolTip(t("ru_name_tip"))
+        for r in rules:
+            self._insert(self.tbl.rowCount(), r)
+        lay.addWidget(self.tbl)
+        row = QHBoxLayout()
+        for key, slot, obj in (("cat_add", self._new, ""), ("set_browse", self._browse, ""),
+                               ("tb_up", lambda: self._move(-1), ""), ("tb_down", lambda: self._move(1), ""),
+                               ("cat_remove", self._remove, "danger")):
+            if obj:
+                row.addStretch()
+            b = QPushButton(t(key))
+            b.setObjectName(obj)
+            b.setAutoDefault(False)
+            b.clicked.connect(lambda _=False, s=slot: s())
+            row.addWidget(b)
+        lay.addLayout(row)
+
+    def _insert(self, at: int, r: dict) -> None:
+        from PySide6.QtWidgets import QComboBox
+        self.tbl.insertRow(at)
+        name = QTableWidgetItem(r.get("name", ""))
+        name.setFlags(name.flags() | Qt.ItemIsUserCheckable)
+        name.setCheckState(Qt.Checked if r.get("on", True) else Qt.Unchecked)
+        name.setToolTip(t("ru_name_tip"))
+        self.tbl.setItem(at, 0, name)
+        self.tbl.setItem(at, 1, QTableWidgetItem(r.get("tracker", "")))
+        cb = QComboBox()
+        cb.addItem(t("cat_none"), "")
+        cur = r.get("category", "")
+        for c in dict.fromkeys([*self.cat_names(), *([cur] if cur else [])]):
+            cb.addItem(c, c)
+        cb.setCurrentIndex(max(0, cb.findData(cur)))
+        self.tbl.setCellWidget(at, 2, cb)
+        self.tbl.setItem(at, 3, QTableWidgetItem(r.get("path", "")))
+        self.tbl.item(at, 3).setToolTip(r.get("path", ""))
+        self.tbl.setItem(at, 4, QTableWidgetItem(", ".join(r.get("tags", []))))
+
+    def _row(self, i: int) -> dict:
+        def text(c):
+            it = self.tbl.item(i, c)
+            return it.text().strip() if it else ""
+        return {"on": self.tbl.item(i, 0).checkState() == Qt.Checked, "name": text(0), "tracker": text(1).lower(),
+                "category": self.tbl.cellWidget(i, 2).currentData() or "", "path": text(3),
+                "tags": [x.strip() for x in text(4).split(",") if x.strip()]}
+
+    def _new(self) -> None:
+        self._insert(self.tbl.rowCount(), {})
+        i = self.tbl.rowCount() - 1
+        self.tbl.selectRow(i)
+        self.tbl.editItem(self.tbl.item(i, 0))
+
+    def _browse(self) -> None:
+        i = self.tbl.currentRow()
+        if i < 0:
+            return
+        d = QFileDialog.getExistingDirectory(self, t("choose_folder"), self._row(i)["path"])
+        if d:
+            self.tbl.item(i, 3).setText(d)
+
+    def _move(self, step: int) -> None:
+        i = self.tbl.currentRow()
+        if i < 0 or not 0 <= i + step < self.tbl.rowCount():
+            return
+        r = self._row(i)
+        self.tbl.removeRow(i)
+        self._insert(i + step, r)
+        self.tbl.selectRow(i + step)
+
+    def _remove(self) -> None:
+        if self.tbl.currentRow() >= 0:
+            self.tbl.removeRow(self.tbl.currentRow())
+
+    def rules(self) -> list[dict]:
+        """Rows without any condition are dropped: they would never fit anything."""
+        return [r for r in (self._row(i) for i in range(self.tbl.rowCount())) if r["name"] or r["tracker"]]
+
+
 class TrackerRulesEditor(QWidget):
     """Per-tracker rules for Settings: H&R (min seeding hours / ratio) and shared speed limits."""
     COLS = ("tr_host", "tr_min_hours", "tr_min_ratio", "tr_dl", "tr_ul")

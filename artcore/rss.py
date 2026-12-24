@@ -268,7 +268,10 @@ class RssManager:
         link = it["link"]
         if link.startswith("magnet:"):
             try:
-                key = self.win.engine.add_magnet(link)
+                eng = self.win.engine
+                rule = eng.rule_for_magnet(link)
+                key = eng.add_magnet(link, save_path=(eng.rule_path(rule) if not feed.get("category") else "") or None)
+                eng.apply_rule(key, rule, category=not feed.get("category"))
             except Exception as e:                 # a broken magnet must not stop the rest of the feed
                 self.win.toast("error", t("rss_title"), t("rss_err", f"{it['title'][:60]}: {e}"))
                 return
@@ -301,7 +304,10 @@ class RssManager:
             self._failed(it, err)
             return
         try:
-            key = self.win.engine.add_torrent_file(path)
+            eng = self.win.engine
+            rule = eng.rule_for_file(path)
+            key = eng.add_torrent_file(path, save_path=(eng.rule_path(rule) if not feed.get("category") else "") or None)
+            eng.apply_rule(key, rule, category=not feed.get("category"))
         except Exception as e:
             self._failed(it, e)
             return

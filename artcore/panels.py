@@ -706,7 +706,7 @@ class StatsDialog(QDialog):
 
 SHORTCUTS = [
     ("kb_g_add", [("Ctrl+O", "add_torrent"), ("Ctrl+U", "add_magnet"), ("Ctrl+V", "kb_paste"),
-                  ("Ctrl+N", "create_torrent"), ("Ctrl+Shift+T", "te_title"), ("Ctrl+Shift+R", "ft_title"), ("kb_drop", "kb_drop_t")]),
+                  ("Ctrl+N", "create_torrent"), ("Ctrl+Shift+T", "te_title"), ("Ctrl+Shift+R", "ft_title"), ("Ctrl+Shift+D", "lo_title"), ("kb_drop", "kb_drop_t")]),
     ("kb_g_torrent", [("Ctrl+S", "start"), ("Ctrl+P", "pause"), ("Ctrl+Shift+S", "stop"),
                       ("Ctrl+Shift+F", "force_start"), ("Delete", "remove"), ("Shift+Delete", "kb_remove_files"),
                       ("Ctrl+R", "recheck"), ("F5", "reannounce"), ("Ctrl+Shift+M", "move_to"),
@@ -936,8 +936,10 @@ class BatchAddDialog(QDialog):
     """Several .torrent files / magnets at once: a checklist, one save folder, Download now /
     Download later. Torrents whose files are already in the folder are marked — if they are
     downloaded anyway, their data is hash-checked first and only the rest is downloaded."""
-    def __init__(self, cfg: dict, items: list[str], known_keys: set[str], used_paths: list[str] = (), parent=None):
+    def __init__(self, cfg: dict, items: list[str], known_keys: set[str], used_paths: list[str] = (), parent=None,
+                 engine=None):
         super().__init__(parent)
+        self.engine = engine                   # for the rules of new torrents
         import libtorrent as lt
         from .engine import _key_of
         from .filetypes import torrent_kind
@@ -967,7 +969,7 @@ class BatchAddDialog(QDialog):
         self.entries: list[dict] = []
         seen: set[str] = set()
         for it in items:
-            e = {"item": it, "ok": True, "note": "", "size": 0, "ti": None, "name": ""}
+            e = {"item": it, "ok": True, "note": "", "size": 0, "ti": None, "name": "", "rule": None}
             try:
                 if it.startswith("magnet:"):
                     atp = lt.parse_magnet_uri(it)
@@ -985,6 +987,8 @@ class BatchAddDialog(QDialog):
                 elif key in seen:
                     e["ok"], e["note"] = False, t("ba_dup")
                 seen.add(key)
+                if engine is not None and e["ok"]:
+                    e["rule"] = engine.rule_for_magnet(it) if it.startswith("magnet:") else engine.rule_for_file(it)
             except Exception as ex:
                 e["ok"], e["note"], e["bad"] = False, t("ba_bad", ex), True
                 e["name"] = os.path.basename(it)
@@ -1033,6 +1037,13 @@ class BatchAddDialog(QDialog):
         b.clicked.connect(self._browse)
         row.addWidget(b)
         lay.addLayout(row)
+        ruled = sum(1 for e in self.entries if e["rule"])
+        self.rules_cb = QCheckBox(t("ru_batch", ruled))
+        self.rules_cb.setToolTip(t("ru_batch_tip"))
+        self.rules_cb.setChecked(bool(ruled))
+        self.rules_cb.setVisible(bool(ruled))
+        self.rules_cb.toggled.connect(lambda *_: self._scan_existing())
+        lay.addWidget(self.rules_cb)
         self.disk = DiskBar()
         lay.addWidget(self.disk)
         self._exist_timer = QTimer(self)
@@ -1060,11 +1071,10 @@ class BatchAddDialog(QDialog):
     def _scan_existing(self):
         """Which torrents already have files in the chosen folder."""
         from .engine import Engine
-        folder = self.folder()
         warn = C["warning_text"] if theme.current_name == "dark" else C["orange"]
         n = 0
         for e in self.entries:
-            row = e["row"]
+            row, folder = e["row"], self.folder_for(e)
             e["exists"] = None
             if e["ti"] is not None and folder and os.path.isdir(folder):
                 try:
@@ -1139,6 +1149,14 @@ class BatchAddDialog(QDialog):
     def folder(self) -> str:
         p = self.path.text().strip().strip('"')
         return os.path.normpath(p) if p else ""
+
+    def rule_of(self, e: dict) -> dict | None:
+        return e["rule"] if self.rules_cb.isChecked() else None
+
+    def folder_for(self, e: dict) -> str:
+        """Where this torrent goes: the folder of its rule, otherwise the common one."""
+        p = self.engine.rule_path(self.rule_of(e)) if self.engine is not None else ""
+        return os.path.normpath(p) if p else self.folder()
 
     def _done(self, paused: bool):
         self.paused = paused
