@@ -19,7 +19,7 @@ DROP_LIBS = [
 DROP_PLUGINS = [
     "platforminputcontexts", "qmltooling", "scenegraph", "renderers", "egldeviceintegrations",
     "wayland-*", "xcbglintegrations", "networkinformation", "tls", "position", "sensors",
-    "imageformats/*pdf*", "imageformats/*svg*", "imageformats/*tiff*", "imageformats/*webp*",
+    "imageformats/*pdf*", "imageformats/*svg*", "imageformats/*tiff*",
     "imageformats/*icns*", "imageformats/*tga*", "imageformats/*wbmp*", "iconengines/*svg*",
 ]
 KEEP_TRANSLATIONS = ("qtbase_ru.qm", "qtbase_en.qm")

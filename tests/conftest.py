@@ -1,6 +1,7 @@
 import os
 import sys
 import tempfile
+import traceback
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 _home = tempfile.mkdtemp(prefix="artcore-test-")            # never the user's own settings
@@ -9,6 +10,15 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import libtorrent as lt
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def slot_errors(monkeypatch):
+    """Qt only prints an exception raised in a slot: make the test fail instead."""
+    seen = []
+    monkeypatch.setattr(sys, "excepthook", lambda *e: seen.append(e))
+    yield
+    assert not seen, "".join(traceback.format_exception(*seen[0]))
 
 
 @pytest.fixture(scope="session")

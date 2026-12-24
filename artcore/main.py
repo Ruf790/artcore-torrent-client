@@ -71,6 +71,13 @@ def selftest() -> int:
         for i in range(win.tabs.count()):     # every detail tab must build and refresh
             win.tabs.setCurrentIndex(i)
             win.tick()
+        from PySide6.QtGui import QImageReader
+        from . import leftdlg, viewer           # opened on demand
+        have = {bytes(f).decode() for f in QImageReader.supportedImageFormats()}
+        gone = [x for x in sorted(viewer.IMAGE) if x[1:] not in have]
+        if gone:
+            raise RuntimeError(f"picture formats missing: {gone}")
+        leftdlg.LeftoversDialog(eng, cfg, win).deleteLater()
         toasts = taskbar = "n/a"
         if sys.platform == "win32":
             importlib.import_module("windows_toasts")

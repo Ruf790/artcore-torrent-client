@@ -37,6 +37,9 @@ DEFAULTS = {
     "alt_dl":           1024,       # KiB/s, 0 = unlimited
     "alt_ul":           256,
     "categories":       [],         # [{"name": ..., "path": ...}]
+    "add_rules":        [],         # 1.0.66: [{"on", "name", "tracker", "category", "path", "tags": []}], first match wins
+    "leftover_dirs":    [],         # 1.0.66: folders added by hand in "Files without a torrent"
+    "leftover_off":     [],         # … and those unticked there
     "watch_dir":        "",
     "watch_category":   "",
     "move_done_dir":    "",

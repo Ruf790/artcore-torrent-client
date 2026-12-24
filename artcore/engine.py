@@ -78,6 +78,11 @@ class TorrentRow:
     missing: str = ""      # the data folder / files are gone (drive unplugged, folder renamed): where they were
 
 
+def t_rule(name: str, rule: str) -> str:
+    from .i18n import t
+    return t("ru_used", name, rule)
+
+
 def _key(h: lt.torrent_handle) -> str:
     ih = h.info_hashes()
     return str(ih.v1) if ih.has_v1() else str(ih.v2)
@@ -461,6 +466,69 @@ class Engine:
                 self._save_opts()
                 self.space_events.append(("paused", s.name, free(s.save_path)))
                 self._log("error", f"low disk space ({free(s.save_path) >> 20} MiB free): paused {s.name}")
+
+    # ── what the client needs on the disk (1.0.66: files without a torrent) ──
+    def save_paths(self) -> list[str]:
+        return sorted({h.status().save_path for h in list(self.handles.values()) if h.is_valid()})
+
+    def used_paths(self):
+        """Every file of every torrent under both names (finished and ".!ac"), and folders that are taboo as
+        a whole: a magnet still without its file list, the target of a move, the client's own folders."""
+        from .leftovers import Used, norm
+        u = Used()
+        for d in (self.data_dir, self.cfg.get("watch_dir"), self.cfg.get("export_dir"), self.cfg.get("export_done_dir")):
+            if d:
+                u.folders.add(norm(d))
+        for key, h in list(self.handles.items()):
+            if not h.is_valid():
+                continue
+            save, rels = self._torrent_paths(key, h)
+            places = [save] + ([self._moves[key]["dest"]] if key in self._moves else [])
+            for place in places:
+                u.files.add(norm(os.path.join(place, f".{key}.parts")))
+                if not rels:
+                    name = h.status().name
+                    if name:
+                        u.folders.add(norm(os.path.join(place, name)))
+                for r in rels:
+                    p = norm(os.path.join(place, r))
+                    u.files.add(p)
+                    u.files.add(p[:-len(INCOMPLETE_EXT)] if p.endswith(INCOMPLETE_EXT) else p + INCOMPLETE_EXT)
+        return u
+
+    # ── rules for new torrents (1.0.66) ──
+    def rule_for(self, name: str, trackers) -> dict | None:
+        from . import rules
+        return rules.pick(self.cfg.get("add_rules", []), name, rules.hosts_of(trackers))
+
+    def rule_for_file(self, path: str) -> dict | None:
+        ti = lt.torrent_info(path)
+        return self.rule_for(ti.name(), [tr.url for tr in ti.trackers()])
+
+    def rule_for_magnet(self, uri: str) -> dict | None:
+        atp = lt.parse_magnet_uri(uri)
+        return self.rule_for(atp.name, list(atp.trackers))
+
+    def rule_path(self, rule: dict | None) -> str:
+        """The rule's own folder, else that of its category, "" = the usual one."""
+        return ((rule.get("path") or "").strip() or self.category_path(rule.get("category") or "")) if rule else ""
+
+    def rule_category(self, rule: dict | None) -> str:
+        """A category deleted in Settings since then does not come back through a rule."""
+        name = (rule or {}).get("category") or ""
+        return name if name in [c.get("name") for c in self.cfg.get("categories", [])] else ""
+
+    def apply_rule(self, key: str, rule: dict | None, category: bool = True) -> None:
+        if not rule:
+            return
+        from . import rules
+        cat = self.rule_category(rule)
+        if category and cat:
+            self.set_category(key, cat)
+        if rule.get("tags"):
+            self.set_tags(key, [*self.opts.get(key, {}).get("tags", ()), *rule["tags"]])
+        h = self.handles.get(key)
+        self._log("torrent", t_rule(h.status().name if h else key, rules.title(rule)))
 
     # ── files already on disk ──────────────────────────────────
     @staticmethod
@@ -2205,13 +2273,15 @@ class Engine:
                 if time.time() - os.path.getmtime(path) < 2:     # still being written by the browser
                     continue
                 cat = self.cfg.get("watch_category", "")
+                rule = self.rule_for_file(path)
                 match = self.find_cross(lt.torrent_info(path)) if self.cfg.get("cross_seed", True) else None
                 if match:
                     key = self.add_cross(path, match)
                 else:
-                    key = self.add_torrent_file(path, save_path=self.category_path(cat) or None)
+                    key = self.add_torrent_file(path, save_path=(self.category_path(cat) if cat else self.rule_path(rule)) or None)
                 if cat:
                     self.set_category(key, cat)
+                self.apply_rule(key, rule, category=not cat)
                 added.append(fn)
                 self._log("torrent", f"watch folder: {fn}")
             except Exception as e:
