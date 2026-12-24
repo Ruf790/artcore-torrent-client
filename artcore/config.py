@@ -87,6 +87,9 @@ DEFAULTS = {
     "first_last_first":    False,   # new torrents: first and last piece of every file first (previews, indexes)
     "export_dir":       "",         # copy the .torrent of every added torrent here, "" = off
     "export_done_dir":  "",         # … of every finished download here
+    "delete_to_trash":  True,       # 1.0.65: "delete downloaded files too" → the Recycle Bin, not for good
+    "kpi_mode":         "line",     # 1.0.65: tiles above the list: line (one low row) | big | off
+    "details_panel":    True,       # 1.0.65: the panel below the list (F4)
     "export_drop":      True,       # removing a torrent from the client also deletes its copies there
     # Settings → Advanced → Disk & cache (libtorrent defaults)
     "preallocate":      False,      # reserve full file size when a torrent is added

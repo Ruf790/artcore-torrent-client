@@ -4,3 +4,4 @@ build/
 dist/
 installer/
 *.spec
+.pytest_cache/

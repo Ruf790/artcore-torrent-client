@@ -14,7 +14,7 @@ from PySide6.QtCore import (Qt, QPoint, QRect, QAbstractTableModel, QModelIndex,
                             Signal, QRectF, QSortFilterProxyModel, QSize, QTime, QPointF, QEvent)
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QFont, QIcon, QPainter, QPixmap,
                            QPainterPath, QKeySequence, QGuiApplication, QFontMetrics, QPen, QLinearGradient)
-from PySide6.QtWidgets import (QSizePolicy,QAbstractItemView, QAbstractScrollArea, QApplication, QButtonGroup, QCheckBox,
+from PySide6.QtWidgets import (QBoxLayout, QSizePolicy, QAbstractItemView, QAbstractScrollArea, QApplication, QButtonGroup, QCheckBox,
                                QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QTimeEdit,
                                QFrame, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
@@ -1074,6 +1074,8 @@ class Kpi(QFrame):
     """KPI tile. muted: gray with a faint corner icon (.st-kpi--muted);
     soft: coloured icon square + coloured value; vivid: gradient tile;
     site: like the profile page — icon square, big value, coloured line, large faded icon in the corner."""
+    mode = "line"                # line: one low row | big: the tile of 1.0.64 (always big in the site style)
+
     def __init__(self, icon_name: str, tone: str):
         super().__init__()
         self.setObjectName("kpi")
@@ -1089,14 +1091,13 @@ class Kpi(QFrame):
         self.ico_box.setFixedSize(44, 44)
         self.ico_box.setAlignment(Qt.AlignCenter)
         lay.addWidget(self.ico_box, 0, Qt.AlignTop)
-        col = QVBoxLayout()
+        self.col = col = QBoxLayout(QBoxLayout.TopToBottom)
         col.setSpacing(1)
         self.val = QLabel("—"); self.val.setObjectName("kpiVal")
         self.lbl = QLabel(); self.lbl.setObjectName("kpiLbl")
         self.line = KpiLine(tone)
         col.addWidget(self.val)
         col.addWidget(self.lbl)
-        col.addSpacing(4)
         col.addWidget(self.line)
         lay.addLayout(col, 1)
         self.ico = QLabel()
@@ -1111,14 +1112,23 @@ class Kpi(QFrame):
         self.ico_box.setVisible(style in ("soft", "site", "fluent", "material"))
         self.ico.setVisible(style not in ("soft", "site", "fluent", "material"))
         self.line.setVisible(site)
-        self.layout().setContentsMargins(*((16, 14, 16, 14) if site else (14, 10, 12, 10)))
+        low = self.mode == "line" and not site
+        self.val.setProperty("low", low)
+        self.layout().setContentsMargins(*((16, 14, 16, 14) if site else (10, 5, 10, 5) if low else (14, 10, 12, 10)))
+        self.layout().setSpacing(9 if low else 12)
+        self.col.setDirection(QBoxLayout.LeftToRight if low else QBoxLayout.TopToBottom)
+        self.col.setSpacing(8 if low else 3 if site else 1)
+        self.col.setStretch(1, 1 if low else 0)
+        self.ico_box.setFixedSize(*((28, 28) if low else (44, 44)))
         if style in ("soft", "site", "fluent", "material"):
             col = C[fam + "_text"] if theme.current_name == "dark" else C[fam]
-            self.ico_box.setPixmap(qta.icon(self.icon_name, color=col).pixmap(20, 20))
+            px = 14 if low else 20
+            self.ico_box.setPixmap(qta.icon(self.icon_name, color=col).pixmap(px, px))
         else:
             c = QColor("#ffffff" if style == "vivid" else C["secondary"])
             c.setAlpha(110 if style == "vivid" else 70)
-            self.ico.setPixmap(qta.icon(self.icon_name, color=c).pixmap(34, 34))
+            px = 20 if low else 34
+            self.ico.setPixmap(qta.icon(self.icon_name, color=c).pixmap(px, px))
         self._wm = None
         if site:      # big faded icon, cut by the bottom-right corner
             c = QColor(C["secondary"])
@@ -1431,6 +1441,11 @@ class GridTableView(QTableView):
     """Torrent list with an optional BitComet-style grid: column separators and row lines drawn
     over the whole view, also in the empty area below the last torrent."""
     grid = False
+    resized = Signal()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.resized.emit()
 
     def paintEvent(self, e):
         super().paintEvent(e)
@@ -2222,12 +2237,14 @@ class SettingsDialog(QDialog):
         self.show_add = QCheckBox(t("set_show_add")); self.show_add.setChecked(cfg.get("show_add_dialog", True))
         self.add_sub = QCheckBox(t("ad_subfolder")); self.add_sub.setChecked(cfg.get("add_subfolder", False))
         self.del_torrent = QCheckBox(t("sp_del_torrent")); self.del_torrent.setChecked(cfg.get("delete_torrent_file", False))
+        self.to_trash = QCheckBox(t("set_to_trash")); self.to_trash.setChecked(cfg.get("delete_to_trash", True))
+        self.to_trash.setToolTip(t("set_to_trash_tip"))
         self.cross = QCheckBox(t("set_cross")); self.cross.setChecked(cfg.get("cross_seed", True))
         self.seq_dl = QCheckBox(t("ad_sequential")); self.seq_dl.setChecked(cfg.get("sequential_download", False))
         self.first_last = QCheckBox(t("ad_first_last")); self.first_last.setChecked(cfg.get("first_last_first", False))
         self.new_top = QCheckBox(t("set_new_on_top")); self.new_top.setChecked(cfg.get("new_on_top", False))
         self.ann_all = QCheckBox(t("set_announce_all")); self.ann_all.setChecked(cfg.get("announce_all", True))
-        for w in (self.show_add, self.add_sub, self.del_torrent, self.cross, self.seq_dl, self.first_last,
+        for w in (self.show_add, self.add_sub, self.del_torrent, self.to_trash, self.cross, self.seq_dl, self.first_last,
                   self.new_top, self.ann_all):
             form.addRow(w)
         form.addRow(_section(t("sp_done"), None))
@@ -2410,6 +2427,12 @@ class SettingsDialog(QDialog):
         self.name_icon.addItem(t("ni_type"), "type")
         self.name_icon.setCurrentIndex(max(0, self.name_icon.findData(cfg.get("name_icon", "state"))))
         form.addRow(t("ni_label"), self.name_icon)
+        self.kpi_mode = QComboBox()
+        for k in ("line", "big", "off"):
+            self.kpi_mode.addItem(t("kpi_" + k), k)
+        self.kpi_mode.setCurrentIndex(max(0, self.kpi_mode.findData(cfg.get("kpi_mode", "line"))))
+        self.kpi_mode.setToolTip(t("kpi_tip"))
+        form.addRow(t("kpi_label"), self.kpi_mode)
         self.compact = QCheckBox(t("compact_set")); self.compact.setChecked(bool(cfg.get("compact_list")))
         form.addRow("", self.compact)
         self.grid = QCheckBox(t("grid_set")); self.grid.setChecked(bool(cfg.get("list_grid")))
@@ -2690,6 +2713,7 @@ class SettingsDialog(QDialog):
                  ip_filter=self.ipf.text().strip(), geoip=self.geoip.isChecked(),
                  theme=("system", "light", "dark")[self.theme.currentIndex()],
                  ui_style=self.style_combo.currentData(), progress_style=self.pbar.currentData(),
+                 kpi_mode=self.kpi_mode.currentData(), delete_to_trash=self.to_trash.isChecked(),
                  name_icon=self.name_icon.currentData(), mica=self.mica.isChecked(),
                  compact_list=self.compact.isChecked(), list_grid=self.grid.isChecked(),
                  preallocate=self.prealloc.isChecked(), disk_write_mode=self.wmode.currentData(),
@@ -4735,6 +4759,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.engine = engine
         self.cfg = cfg
+        Kpi.mode = cfg.get("kpi_mode", "line")
         ProgressDelegate.style = cfg.get("progress_style", "classic")
         TorrentModel.name_icon = cfg.get("name_icon", "state")
         self._quitting = False
@@ -4783,7 +4808,8 @@ class MainWindow(QMainWindow):
         self.split = split
         split.setChildrenCollapsible(False)
         split.addWidget(self._build_list())
-        split.addWidget(self._build_details())
+        self.details_box = self._build_details()
+        split.addWidget(self.details_box)
         split.setSizes([470, 210])
         root.addWidget(split, 1)
         self._build_statusbar()
@@ -4854,6 +4880,7 @@ class MainWindow(QMainWindow):
         key("Ctrl+Shift+R", lambda: self.folder_trackers())
         key("Escape", self.escape)
         key("Ctrl+B", lambda: self.set_sidebar(not self.sidebar.isVisible()))
+        key("F4", lambda: self.set_details(self.details_box.isHidden()) if theme.current_style != "material" else None)
         key("Ctrl+Shift+L", lambda: self.set_compact(not ProgressDelegate.compact))
         key("Ctrl+Shift+G", lambda: self.set_grid(not GridTableView.grid))
         key("Ctrl+I", self.stats_window)
@@ -4992,8 +5019,8 @@ class MainWindow(QMainWindow):
         h = card()
         h.setObjectName("headCard")
         lay = QHBoxLayout(h)
-        lay.setContentsMargins(18, 14, 14, 14)
-        lay.setSpacing(14)
+        lay.setContentsMargins(14, 8, 12, 8)
+        lay.setSpacing(12)
         self.menu_btn = QToolButton()               # Material: opens the filter "drawer"
         self.menu_btn.setObjectName("iconBtn")
         self.menu_btn.setCursor(Qt.PointingHandCursor)
@@ -5005,13 +5032,13 @@ class MainWindow(QMainWindow):
         self._build_sel_bar(h)
         self.head_icon = QLabel()
         self.head_icon.setObjectName("headIcon")
-        self.head_icon.setFixedSize(50, 50)
+        self.head_icon.setFixedSize(42, 42)
         self.head_icon.setAlignment(Qt.AlignCenter)
         self._themed_icon(lambda ic: self.head_icon.setPixmap(ic.pixmap(24, 24)),
                           "fa6s.cloud-arrow-down", "head_logo")
         lay.addWidget(self.head_icon)
 
-        col = QVBoxLayout(); col.setSpacing(2)
+        col = QVBoxLayout(); col.setSpacing(0)
         title = QLabel(APP_TITLE); title.setObjectName("title")
         self.meta = QLabel(); self.meta.setObjectName("meta"); self.meta.setTextFormat(Qt.RichText)
         self.meta.linkActivated.connect(lambda link: self.bans_dialog() if link == "bans" else None)
@@ -5286,19 +5313,19 @@ class MainWindow(QMainWindow):
             lay.addWidget(b)
             return b
 
-        btn("add_torrent", "fa6s.plus", self.add_torrent_dialog, "primary", shortcut="Ctrl+O")
-        btn("add_magnet", "fa6s.magnet", self.add_magnet_dialog, color="ic_magnet", shortcut="Ctrl+U")
-        btn("create_torrent", "fa6s.file-circle-plus", self.create_torrent_dialog, color="ic_create", shortcut="Ctrl+N")
+        b_add = btn("add_torrent", "fa6s.plus", self.add_torrent_dialog, "primary", shortcut="Ctrl+O")
+        b_url = btn("add_magnet", "fa6s.magnet", self.add_magnet_dialog, color="ic_magnet", shortcut="Ctrl+U")
+        b_new = btn("create_torrent", "fa6s.file-circle-plus", self.create_torrent_dialog, color="ic_create", shortcut="Ctrl+N")
         lay.addWidget(vsep())
-        b = btn("start", "fa6s.play", lambda: self.start_selected(all_if_none=True), color="success")
+        b_start = b = btn("start", "fa6s.play", lambda: self.start_selected(all_if_none=True), color="success")
         b.setToolTip(t("start_tip"))
-        b = btn("pause", "fa6s.pause", lambda: self._each(self.engine.pause, all_if_none=True), color="secondary")
+        b_pause = b = btn("pause", "fa6s.pause", lambda: self._each(self.engine.pause, all_if_none=True), color="secondary")
         b.setToolTip(t("pause_tip"))
-        b = btn("stop", "fa6s.stop", lambda: self._each(self.engine.stop, all_if_none=True), color="danger")
+        b_stop = b = btn("stop", "fa6s.stop", lambda: self._each(self.engine.stop, all_if_none=True), color="danger")
         b.setToolTip(t("stop_tip"))
         a = QAction(self); a.setShortcut(QKeySequence.SelectAll); a.triggered.connect(self.select_all)
         self.addAction(a)
-        btn("remove", "fa6s.trash-can", self.remove_selected, "danger", color="danger", shortcut="Delete")
+        b_del = btn("remove", "fa6s.trash-can", self.remove_selected, "danger", color="danger", shortcut="Delete")
         lay.addWidget(vsep())
         # queue order, like BitComet's Up / Down (shortcuts are set up with the Queue menu)
         self.q_up = btn("tb_up", "fa6s.circle-arrow-up", lambda: self.queue_move("up"), color="primary")
@@ -5307,6 +5334,13 @@ class MainWindow(QMainWindow):
         self.q_down.setToolTip(t("tb_down_tip"))
         for b in (self.q_up, self.q_down):
             b.setEnabled(False)
+        # a narrow window: these give up their text one group after another, the icon and the tip stay
+        self._tb_groups = [(self.q_up, self.q_down), (b_url, b_new), (b_start, b_pause, b_stop, b_del), (b_add,)]
+        self._tb_text = {b: b.text() for g in self._tb_groups for b in g}
+        for b, text in self._tb_text.items():
+            b.setAccessibleName(text)
+            if not b.toolTip():
+                b.setToolTip(text)
         lay.addStretch()
 
         self.sb_btn = QToolButton()
@@ -5327,6 +5361,15 @@ class MainWindow(QMainWindow):
         self.compact_btn.clicked.connect(lambda on: self.set_compact(on))
         self._themed_icon(self.compact_btn.setIcon, "fa6s.bars", "tool_ic")
         lay.addWidget(self.compact_btn)
+        self.det_btn = QToolButton()
+        self.det_btn.setObjectName("iconBtn")
+        self.det_btn.setCheckable(True)
+        self.det_btn.setToolTip(t("det_tip"))
+        self.det_btn.setCursor(Qt.PointingHandCursor)
+        self.det_btn.setIconSize(QSize(15, 15))
+        self.det_btn.clicked.connect(lambda on: self.set_details(on))
+        self._themed_icon(self.det_btn.setIcon, "fa6s.window-maximize", "tool_ic")
+        lay.addWidget(self.det_btn)
 
         self.search = QLineEdit()
         self.search.setObjectName("search")
@@ -5335,7 +5378,7 @@ class MainWindow(QMainWindow):
         self.search.setClearButtonEnabled(True)
         self.search_act = self.search.addAction(QIcon(), QLineEdit.LeadingPosition)
         self._themed_icon(self.search_act.setIcon, "fa6s.magnifying-glass")
-        self.search.setFixedWidth(250)
+        self.search.setFixedWidth(230)
         self.search.textChanged.connect(lambda s: self.proxy.set_filter(text=s))
         lay.addWidget(self.search)
         self.fs_btn = QToolButton()
@@ -5424,6 +5467,54 @@ class MainWindow(QMainWindow):
         self._actions_lay = lay
         return lay
 
+    def _fit_toolbar(self) -> None:
+        """Texts on the buttons as long as the whole row fits the window, icons only where it does not."""
+        lay = getattr(self, "_actions_lay", None)
+        page = self.centralWidget()
+        if lay is None or page is None or theme.current_style == "material":
+            return
+        m = page.layout().contentsMargins()
+        room = page.width() - m.left() - m.right()
+
+        def need() -> int:
+            total = 0
+            for i in range(lay.count()):
+                w = lay.itemAt(i).widget()
+                if w is not None and w.isHidden():
+                    continue
+                if w is None:                      # the stretch: nothing but its spacing
+                    width = 0
+                elif w is self.search:
+                    width = w.minimumWidth()
+                elif isinstance(w, QToolButton):   # its size comes from the style sheet
+                    width = max(w.sizeHint().width(), w.minimumSizeHint().width(), 32)
+                else:
+                    width = w.sizeHint().width()
+                total += width + lay.spacing()
+            return total
+
+        def show(b, text):
+            b.setText(text)
+            b.setProperty("bare", not text)
+            b.style().unpolish(b)
+            b.style().polish(b)
+        for b, text in self._tb_text.items():
+            b.setMinimumWidth(0)
+            show(b, text)
+        for group in self._tb_groups:
+            if need() <= room:
+                break
+            for b in group:
+                show(b, "")
+
+    def set_details(self, on: bool) -> None:
+        """F4: the panel with Summary, Files, Trackers… Hidden — the list gets the whole height."""
+        self.cfg["details_panel"] = on
+        self.details_box.setVisible(on)
+        self.det_btn.setChecked(on)
+        if on:
+            self.refresh_details()
+
     def _build_kpis(self) -> QHBoxLayout:
         lay = QHBoxLayout()
         lay.setSpacing(12)
@@ -5431,9 +5522,13 @@ class MainWindow(QMainWindow):
         self.k_up = Kpi("fa6s.arrow-up", "up")
         self.k_active = Kpi("fa6s.bolt", "active")
         self.k_session = Kpi("fa6s.chart-line", "session")
-        for k in (self.k_down, self.k_up, self.k_active, self.k_session):
+        for k in self.kpis:
             lay.addWidget(k, 1)
         return lay
+
+    @property
+    def kpis(self) -> tuple:
+        return self.k_down, self.k_up, self.k_active, self.k_session
 
     def _build_list(self) -> QFrame:
         box = card()
@@ -5482,20 +5577,17 @@ class MainWindow(QMainWindow):
         self.tracker_combo.addItem(t("tracker_all"), "")
         self.tracker_combo.currentIndexChanged.connect(
             lambda _: self.proxy.set_filter(tracker=self.tracker_combo.currentData() or ""))
-        self._themed_icon(lambda ic: [self.tracker_combo.setItemIcon(i, ic) for i in range(self.tracker_combo.count())],
-                          "fa6s.server")
+        self._themed_icon(lambda ic: self._combo_icons(self.tracker_combo, ic, "fa6s.server"), "fa6s.server")
         self.cat_combo = QComboBox()
         self.cat_combo.setMinimumWidth(170)
         self.cat_combo.currentIndexChanged.connect(
             lambda _: self.proxy.set_filter(category=self.cat_combo.currentData() or ""))
-        self._themed_icon(lambda ic: [self.cat_combo.setItemIcon(i, ic) for i in range(self.cat_combo.count())],
-                          "fa6s.tag")
+        self._themed_icon(lambda ic: self._combo_icons(self.cat_combo, ic, "fa6s.tag"), "fa6s.tag")
         self.tag_combo = QComboBox()
         self.tag_combo.setMinimumWidth(150)
         self.tag_combo.currentIndexChanged.connect(
             lambda _: self.proxy.set_filter(tag=self.tag_combo.currentData() or ""))
-        self._themed_icon(lambda ic: [self.tag_combo.setItemIcon(i, ic) for i in range(self.tag_combo.count())],
-                          "fa6s.hashtag")
+        self._themed_icon(lambda ic: self._combo_icons(self.tag_combo, ic, "fa6s.hashtag"), "fa6s.hashtag")
         self._tags_shown: list[str] | None = None
         pills.addWidget(self.cat_combo)
         pills.addWidget(self.tag_combo)
@@ -5527,15 +5619,20 @@ class MainWindow(QMainWindow):
         hh.setSectionsMovable(True)
         hh.setContextMenuPolicy(Qt.CustomContextMenu)
         hh.customContextMenuRequested.connect(self.columns_menu)
-        for c, w in ((C_SIZE, 90), (C_PROG, 150), (C_STATE, 165), (C_DOWN, 120), (C_UP, 120),
-                     (C_SEEDS, 55), (C_PEERS, 55), (C_RATIO, 65), (C_ETA, 80), (C_TRACKER, 150), (C_CAT, 110)):
+        for c, w in ((C_SIZE, 92), (C_PROG, 110), (C_STATE, 128), (C_DOWN, 114), (C_UP, 114),
+                     (C_SEEDS, 55), (C_PEERS, 55), (C_RATIO, 65), (C_ETA, 80), (C_TRACKER, 140), (C_CAT, 110)):
             self.table.setColumnWidth(c, w)
         for c in HIDDEN_COLS:
             self.table.setColumnWidth(c, 135)
             hh.setSectionHidden(c, True)
+        for c in (C_CAT, C_TAGS):        # both are in the filter sidebar; on again in the header menu
+            hh.setSectionHidden(c, True)
         self.table.setColumnWidth(C_QUEUE, 38)
         hh.moveSection(hh.visualIndex(C_QUEUE), 0)          # "#" first, like qBittorrent
         self._default_header = hh.saveState()
+        self._fitting = False
+        self.table.resized.connect(self._fit_name)
+        hh.sectionResized.connect(lambda c, _old, _new: self._fit_name() if c != C_NAME else None)
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.context_menu)
         self.table.doubleClicked.connect(lambda _: self.open_folder())
@@ -5583,6 +5680,35 @@ class MainWindow(QMainWindow):
         self._list_box = box
         self._build_material_bar(box)
         return box
+
+    @staticmethod
+    def _combo_icons(cb: QComboBox, ic: QIcon, name: str) -> None:
+        """ArtCore Red: the closed box sits on the red bar — its first entry ("All …") gets a light icon
+        (rose in the light theme: it also has to be seen on the white drop-down list)."""
+        light = "#ffffff" if theme.current_name == "dark" else "#F7B9C0"
+        for i in range(cb.count()):
+            cb.setItemIcon(i, icon(name, light) if i == 0 and theme.current_style == "red" else ic)
+
+    NAME_MIN = 280
+
+    def _fit_name(self) -> None:
+        """The name column takes all the free width; when the other columns leave less than NAME_MIN it
+        keeps that much and the list scrolls sideways instead of cutting every name to a few letters."""
+        if self._fitting or self._card_on:
+            return
+        hh = self.table.horizontalHeader()
+        others = sum(hh.sectionSize(c) for c in range(len(COLS)) if c != C_NAME and not hh.isSectionHidden(c))
+        room = self.table.viewport().width() - others
+        self._fitting = True
+        try:
+            if room >= self.NAME_MIN:
+                hh.setSectionResizeMode(C_NAME, QHeaderView.Stretch)
+            else:
+                wide = hh.sectionSize(C_NAME) if hh.sectionResizeMode(C_NAME) == QHeaderView.Interactive else 0
+                hh.setSectionResizeMode(C_NAME, QHeaderView.Interactive)      # may be dragged wider by hand
+                hh.resizeSection(C_NAME, max(self.NAME_MIN, wide))
+        finally:
+            self._fitting = False
 
     _PAUSED = ("paused", "stopped", "queued", "missing")
 
@@ -5976,6 +6102,7 @@ class MainWindow(QMainWindow):
             self.table.verticalHeader().setDefaultSectionSize(38)
             self._card_on = False
             self._card_saved = None
+            self._fit_name()
         pt = self.peers_tbl
         if want:
             for c in range(1, pt.columnCount()):
@@ -6036,6 +6163,9 @@ class MainWindow(QMainWindow):
             w.setVisible(not want)
         for k in (self.k_down, self.k_up, self.k_active, self.k_session):
             k.setVisible(not want)
+        self.det_btn.setVisible(not want)
+        if want:                              # the details are half of that look and it has no button for them
+            self.set_details(True)
         tb = self.tabs.tabBar()
         tb.setExpanding(want)
         tb.setDrawBase(not want)
@@ -6233,7 +6363,7 @@ class MainWindow(QMainWindow):
         self.menu_btn.setVisible(red or theme.current_style == "material")
         self.sort_btn.setVisible(red or theme.current_style == "material")
         for k in (self.k_down, self.k_up, self.k_active, self.k_session):
-            k.setVisible(not red and theme.current_style != "material")
+            k.setVisible(not red and theme.current_style != "material" and self.cfg.get("kpi_mode", "line") != "off")
         self._red_regroup()
         self._red_now_update()
 
@@ -6475,7 +6605,7 @@ class MainWindow(QMainWindow):
         top.setSpacing(8 if theme.current_style == "material" else 18)
         speed = QVBoxLayout()
         speed.setSpacing(2)
-        cap = QLabel(t("gen_dl_speed")); cap.setObjectName("rowLbl")
+        cap = QLabel(t("sum_speed_cap")); cap.setObjectName("rowLbl")
         self.sum_speed = QLabel("—")
         self.sum_speed.setStyleSheet(f'font-family:"{theme.TITLE_FONT}"; font-size: 15pt; font-weight: 600;')
         speed.addWidget(cap)
@@ -6917,8 +7047,9 @@ class MainWindow(QMainWindow):
             self.files_tbl.retheme()
         for setter, name, key in self._themed:
             setter(icon(name, key))
-        for k in (self.k_down, self.k_up, self.k_active, self.k_session):
+        for k in self.kpis:
             k.retheme()
+        self._fit_toolbar()
         self.empty_ico.setStyleSheet(f"background:{C['tertiary_bg']}; border-radius: 16px;")
         dark = theme.current_name == "dark"
         self.theme_btn.setIcon(icon("fa6s.sun" if dark else "fa6s.moon", "head_ic"))
@@ -7361,17 +7492,28 @@ class MainWindow(QMainWindow):
         from .swal import Swal
         box = Swal(self, "warning" if owe else "danger", t("remove_title"), text,
                    [(t("remove_btn"), "danger"), (t("cancel"), "")], default=0, cancel=1,
-                   checkbox=t("remove_files"), items=items,
+                   checkbox=t("remove_files_trash" if self.cfg.get("delete_to_trash", True) else "remove_files"), items=items,
                    more=t("remove_more", rest) if rest > 0 else "")
         box.check.setChecked(with_files)
         if box.exec() == 0:
             files = box.checked()
             self.engine.drop_export_copies(keys)         # their copies in Settings → Folders → Copies .torrent
+            trash = files and bool(self.cfg.get("delete_to_trash", True))
             for k in keys:
-                self.engine.remove(k, delete_files=files)
+                self.engine.remove(k, delete_files=files, to_trash=trash)
             self.tick()
             self.toast("success", t("toast_removed", len(keys)),
-                       t("toast_removed_files") if files else t("toast_removed_kept"))
+                       t("toast_removed_trash") if trash else t("toast_removed_files") if files else t("toast_removed_kept"))
+
+    def _trash_done(self, name: str, moved: int, left: list[str], kept: int) -> None:
+        """A removed torrent's files reached the Recycle Bin — or did not: then they are still on the disk."""
+        if kept:
+            self.log_event("torrent", t("trash_kept", name, kept))
+        if left:
+            self.log_event("error", t("trash_failed_log", name, "; ".join(left[:5]) + (" …" if len(left) > 5 else "")))
+            self.toast("error", t("trash_failed"), t("trash_failed_text", name))
+        elif moved:
+            self.log_event("torrent", t("trash_ok", name))
 
     def _queue_btns(self):
         on = bool(self.selected_keys())
@@ -7630,6 +7772,8 @@ class MainWindow(QMainWindow):
         self.set_sidebar(self.cfg.get("sidebar", True))
         self.set_compact(bool(self.cfg.get("compact_list")))
         self._sync_card_mode()
+        self.set_details(bool(self.cfg.get("details_panel", True)))
+        self._fit_name()
 
     def columns_menu(self, pos):
         hh = self.table.horizontalHeader()
@@ -7648,7 +7792,7 @@ class MainWindow(QMainWindow):
             m.addAction(icon("fa6s.left-right"), t("cols_fit"), lambda: self.table.resizeColumnToContents(col))
         m.addAction(icon("fa6s.arrows-left-right-to-line"), t("cols_fit_all"), lambda: [
             self.table.resizeColumnToContents(c) for c in range(len(COLS)) if c != C_NAME and not hh.isSectionHidden(c)])
-        m.addAction(icon("fa6s.rotate-left"), t("cols_reset"), lambda: hh.restoreState(self._default_header))
+        m.addAction(icon("fa6s.rotate-left"), t("cols_reset"), lambda: (hh.restoreState(self._default_header), self._fit_name()))
         m.addAction(icon("fa6s.arrow-down-wide-short"), t("cols_unsort"), self._reset_sort)
         m.addSeparator()
         a = m.addAction(icon("fa6s.bars"), t("compact_menu") + "\tCtrl+Shift+L")
@@ -7919,6 +8063,9 @@ class MainWindow(QMainWindow):
             self.piece_map.grid.style = self.cfg.get("piecemap_style", "grid")
             self.piece_map.grid._fit(); self.piece_map.grid.update()
             TorrentModel.name_icon = self.cfg.get("name_icon", "state")
+            if Kpi.mode != self.cfg.get("kpi_mode", "line"):
+                Kpi.mode = self.cfg.get("kpi_mode", "line")
+                self.retheme()
             self.set_compact(bool(self.cfg.get("compact_list")))
             GridTableView.grid = bool(self.cfg.get("list_grid"))
             self.table.viewport().update()
@@ -8004,6 +8151,8 @@ class MainWindow(QMainWindow):
             self.tracker_combo.blockSignals(False)
             self.proxy.set_filter(tracker=self.tracker_combo.currentData() or "")
 
+        while self.engine.trashed:
+            self._trash_done(*self.engine.trashed.pop(0))
         while self.engine.messages:
             self.log_event(*self.engine.messages.pop(0))
         while self.engine.finished_names:
@@ -8484,6 +8633,12 @@ class MainWindow(QMainWindow):
         super().resizeEvent(e)
         if hasattr(self, "toasts"):
             self.toasts.layout()
+        self._fit_toolbar()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._fit_toolbar()                      # the real font sizes are known only now
+        QTimer.singleShot(0, self._place_material_overlays)   # and so is which floating buttons are visible
 
     def request_quit(self):
         """Quit asked for by the user (button, tray, Ctrl+Q): confirm first unless turned off."""
