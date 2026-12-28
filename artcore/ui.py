@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (QBoxLayout, QSizePolicy, QAbstractItemView, QAbst
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import rss
-from . import APP_TITLE, VERSION, config, details, theme, winint
+from . import APP_TITLE, VERSION, clean, config, details, theme, winint
 from .engine import (Engine, TorrentRow, create_torrent, torrent_files,
                      PRIO_SKIP, PRIO_NORMAL, PRIO_HIGH)
 from .i18n import t
@@ -212,11 +212,16 @@ class TorrentModel(QAbstractTableModel):
     def headerData(self, section, orientation, role=Qt.DisplayRole):
         if orientation == Qt.Horizontal and role == Qt.DisplayRole:
             return t(COLS[section])
+        if orientation == Qt.Horizontal and role == Qt.TextAlignmentRole and theme.current_style == "clean" \
+                and section not in (C_NAME, C_STATE, C_TRACKER, C_CAT, C_TAGS):
+            return int(Qt.AlignRight | Qt.AlignVCenter)          # over the numbers, not over the gap
         return None
 
     def data(self, index, role=Qt.DisplayRole):
         r = self.rows[index.row()]
         c = index.column()
+        if role == Qt.DisplayRole and theme.current_style == "clean" and c in (C_SIZE, C_DOWN, C_UP):
+            return clean.short(r.size) if c == C_SIZE else clean.speed(r.down_rate if c == C_DOWN else r.up_rate)
         if role == Qt.DisplayRole:
             return {
                 C_NAME: r.name, C_SIZE: fmt_size(r.size), C_PROG: f"{r.progress * 100:.1f}%",
@@ -512,6 +517,8 @@ class BadgeDelegate(QStyledItemDelegate):
     """Status as a soft pill badge (.st-badge .st-soft-*)."""
     def paint(self, painter, option, index):
         r = _row_of(index)
+        if theme.current_style == "clean":
+            return clean.paint_state(painter, option, r)
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing)
         _paint_cell_bg(painter, option)
@@ -1190,9 +1197,10 @@ class SpeedGraph(QWidget):
             left, right, tp, bottom = 74, self.width() - 14, 30, self.height() - 22
         w, h = right - left, bottom - tp
         if self.compact:
-            p.setPen(QPen(QColor(C["border"]), 1))
-            p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(QRectF(0.5, 0.5, self.width() - 1, self.height() - 1), 6, 6)
+            if theme.current_style != "clean":           # no frame there
+                p.setPen(QPen(QColor(C["border"]), 1))
+                p.setBrush(Qt.NoBrush)
+                p.drawRoundedRect(QRectF(0.5, 0.5, self.width() - 1, self.height() - 1), 6, 6)
             p.setPen(QPen(QColor(C["border_soft"]), 1))
             for i in range(1, 4):
                 y = tp + h * i / 4
@@ -1235,6 +1243,9 @@ class SpeedGraph(QWidget):
         series(down, "primary")
         series(up, "success")
         if self.compact:
+            if theme.current_style == "clean":
+                p.end()
+                return
             p.setPen(QColor(C["secondary"]))
             p.drawText(QRectF(left + 6, tp + 2, w - 12, 16), Qt.AlignRight, fmt_size(top / 1.15) + "/s")
             p.end()
@@ -2406,7 +2417,7 @@ class SettingsDialog(QDialog):
         self.theme.setCurrentIndex({"system": 0, "light": 1, "dark": 2}.get(cfg.get("theme", "system"), 0))
         form.addRow(t("set_theme"), self.theme)
         self.style_combo = QComboBox()
-        for k in ("site", "soft", "vivid", "muted", "fluent", "material", "red"):
+        for k in ("clean", "site", "soft", "vivid", "muted", "fluent", "material", "red"):
             self.style_combo.addItem(t("style_" + k), k)
         self.style_combo.setCurrentIndex(max(0, self.style_combo.findData(cfg.get("ui_style", "soft"))))
         form.addRow(t("set_style"), self.style_combo)
@@ -4787,7 +4798,9 @@ class UpdateDialog(QDialog):
 #  Main window
 # ============================================================
 
-class MainWindow(QMainWindow):
+class MainWindow(clean.CleanMixin, QMainWindow):
+    _c_name = C_NAME
+
     def __init__(self, engine: Engine, cfg: dict):
         super().__init__()
         self.engine = engine
@@ -4828,25 +4841,50 @@ class MainWindow(QMainWindow):
         self.rss_manager = rss.RssManager(self)
 
         page = QWidget(); page.setObjectName("page")
-        root = QVBoxLayout(page)
+        outer = QHBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.setCentralWidget(page)
+        self.main_box = QWidget(); self.main_box.setObjectName("mainBox")
+        self.main_box.setAttribute(Qt.WA_StyledBackground, True)
+        self.side_split = QSplitter(Qt.Horizontal)          # the filter column of the Clean look | everything else
+        self.side_split.setChildrenCollapsible(False)
+        self.side_split.setHandleWidth(1)
+        self.side_split.addWidget(self._build_clean_side())
+        self.side_split.addWidget(self.main_box)
+        self.side_split.setStretchFactor(0, 0)
+        self.side_split.setStretchFactor(1, 1)
+        self.side_split.setSizes([214, 1000])
+        outer.addWidget(self.side_split)
+        root = QVBoxLayout(self.main_box)
         root.setContentsMargins(16, 14, 16, 12)
         root.setSpacing(12)
-        self.setCentralWidget(page)
+        self._main_lay = root
 
-        root.addWidget(self._build_header())
+        self.head_card = self._build_header()
+        self._pill_at = self.head_card.layout().indexOf(self.update_pill)
+        root.addWidget(self.head_card)
         root.addLayout(self._build_actions())
         root.addLayout(self._build_kpis())
+        self.speed_strip = clean.SpeedStrip()
+        self.speed_strip.hide()
+        root.addWidget(self.speed_strip)
 
         split = QSplitter(Qt.Vertical)
         self.split = split
+        self._handle = split.handleWidth()
+        self._hdr_saved = {}
+        self._clean_split = {}
         split.setChildrenCollapsible(False)
         split.addWidget(self._build_list())
         self.details_box = self._build_details()
+        self.details_box.setProperty("part", "details")
         split.addWidget(self.details_box)
         split.setSizes([470, 210])
         root.addWidget(split, 1)
         self._build_statusbar()
         self._build_shortcuts()
+        self.main_box.installEventFilter(self)       # toolbar texts and the place of the details follow its width
         self._fetchers: list = []
 
         self._build_tray()
@@ -4927,9 +4965,7 @@ class MainWindow(QMainWindow):
         """Compact list: 26 px rows instead of 38 — about half as many torrents again on screen."""
         self.cfg["compact_list"] = on
         ProgressDelegate.compact = on
-        self.table.verticalHeader().setDefaultSectionSize(
-            (RedCardDelegate.H if theme.current_style == "red" else MaterialCardDelegate.H) if self._card_on
-            else (26 if on else 38))
+        self.table.verticalHeader().setDefaultSectionSize(self._row_height())
         self.compact_btn.setChecked(on)
         self.table.viewport().update()
 
@@ -5269,6 +5305,12 @@ class MainWindow(QMainWindow):
     def _build_statusbar(self):
         sb = self.statusBar()
         sb.setSizeGripEnabled(False)
+        self.sb_note = QLabel()                  # Clean look: what the hidden header would warn about (VPN, limits…)
+        self.sb_note.setObjectName("sbNote")
+        self.sb_note.setTextFormat(Qt.RichText)
+        self.sb_note.linkActivated.connect(lambda link: self.bans_dialog() if link == "bans" else None)
+        self.sb_note.hide()
+        sb.addWidget(self.sb_note)
 
         def item(name, colour, tip, slot=None):
             b = QToolButton()
@@ -5523,17 +5565,23 @@ class MainWindow(QMainWindow):
         self.more_btn.setMenu(mm)
         self.more_btn.hide()
         lay.addWidget(self.more_btn)
+        self._build_clean_tools(lay)
+        self.b_new, self.b_add = b_new, b_add
+        self._tb_icons = (b_url, b_del, self.q_up, self.q_down)      # never with a text in the Clean look
         self._actions_lay = lay
         return lay
 
     def _fit_toolbar(self) -> None:
         """Texts on the buttons as long as the whole row fits the window, icons only where it does not."""
         lay = getattr(self, "_actions_lay", None)
-        page = self.centralWidget()
+        page = getattr(self, "main_box", None)
         if lay is None or page is None or theme.current_style == "material":
             return
-        m = page.layout().contentsMargins()
-        room = page.width() - m.left() - m.right()
+        m, a = page.layout().contentsMargins(), lay.contentsMargins()
+        room = page.width() - m.left() - m.right() - a.left() - a.right()
+        words = theme.current_style != "clean"
+
+        self.search.setFixedWidth(230 if words or page.width() >= 1000 else 180)
 
         def need() -> int:
             total = 0
@@ -5559,7 +5607,7 @@ class MainWindow(QMainWindow):
             b.style().polish(b)
         for b, text in self._tb_text.items():
             b.setMinimumWidth(0)
-            show(b, text)
+            show(b, text if words else "" if b in self._tb_icons else t("cl_add") if b is self.b_add else text)
         for group in self._tb_groups:
             if need() <= room:
                 break
@@ -6123,7 +6171,7 @@ class MainWindow(QMainWindow):
     # ── Material card list ────────────────────────────────────────
     _card_on = False
     _card_saved: "QByteArray | None" = None
-    _hdr_saved: dict = {}
+    _split_restored = None         # orientation of the splitter state read at start-up
 
     def _toggle_card(self, r) -> None:
         if MaterialCardDelegate._running(r):
@@ -6137,7 +6185,10 @@ class MainWindow(QMainWindow):
         other looks get their own columns back. The user's column layout is kept aside."""
         want = theme.current_style == "material"
         red = theme.current_style == "red"
+        clean_ = theme.current_style == "clean"
         cards = want or red
+        if not clean_:
+            self._leave_clean()
         hh = self.table.horizontalHeader()
         if cards and not self._card_on:
             self._card_saved = hh.saveState()
@@ -6158,8 +6209,8 @@ class MainWindow(QMainWindow):
             if self._card_saved is not None:
                 hh.restoreState(self._card_saved)
             hh.show()
-            self.table.verticalHeader().setDefaultSectionSize(38)
             self._card_on = False
+            self.table.verticalHeader().setDefaultSectionSize(self._row_height())
             self._card_saved = None
             self._fit_name()
         pt = self.peers_tbl
@@ -6194,7 +6245,11 @@ class MainWindow(QMainWindow):
             self.proxy.set_filter(state="all")
             self.pills["all"].setChecked(True)
         # Flud+ on a wide window: list on the left, details beside it (otherwise list above details)
-        if getattr(self, "split", None) is not None and getattr(self, "_split_mat", None) != want:
+        if getattr(self, "_split_mat", None) is None and not clean_ \
+                and self._split_restored == (Qt.Horizontal if want else Qt.Vertical):
+            self._split_mat = want                       # the sizes of the last run are already there
+            self._split_restored = None
+        if not clean_ and getattr(self, "split", None) is not None and getattr(self, "_split_mat", None) != want:
             self.split.setOrientation(Qt.Horizontal if want else Qt.Vertical)
             self.split.setSizes([780, 520] if want else [470, 210])
             self._split_mat = want
@@ -6211,7 +6266,7 @@ class MainWindow(QMainWindow):
         # top rows: Material keeps only search & icons, everything else is in the FAB, bar and ⋮ menu
         for i in range(self._actions_lay.count()):
             w = self._actions_lay.itemAt(i).widget()
-            if isinstance(w, (QPushButton, QFrame)):
+            if isinstance(w, (QPushButton, QFrame)) and w not in (self.update_pill, self.power_pill):
                 w.setVisible(not want)
         self.more_btn.setVisible(want)
         self.sort_btn.setVisible(want)
@@ -6227,7 +6282,7 @@ class MainWindow(QMainWindow):
             self.set_details(True)
         tb = self.tabs.tabBar()
         tb.setExpanding(want)
-        tb.setDrawBase(not want)
+        tb.setDrawBase(False)                 # a light line over the tabs in the dark looks
         # files & trackers: two-line rows
         for name, tree, mode in (("files", self.files_tbl, "files"), ("tr", self.tr_tbl, "trackers")):
             if want and name not in self._hdr_saved:
@@ -6242,7 +6297,7 @@ class MainWindow(QMainWindow):
                     tree, mode, self._files_check if mode == "files" else None))
                 tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
                 tree.setUniformRowHeights(True)
-            elif not want and name in self._hdr_saved:
+            elif not want and not clean_ and name in self._hdr_saved:
                 tree.setItemDelegateForColumn(0, QStyledItemDelegate(tree))
                 tree.header().restoreState(self._hdr_saved.pop(name))
                 for c in range(tree.columnCount()):
@@ -6263,6 +6318,8 @@ class MainWindow(QMainWindow):
         if getattr(self, "_sum_style", None) != theme.current_style:
             self._rebuild_summary()
         self._sync_red_mode(red)
+        if clean_:
+            self._enter_clean()
         self.table.viewport().update()
 
     # ── ArtCore Red (like ArtCore Music Mobile) ───────────────────
@@ -6490,6 +6547,7 @@ class MainWindow(QMainWindow):
         """The sidebar replaces the status buttons + drop-downs (one set of filters at a time)."""
         self.cfg["sidebar"] = on
         self.sidebar.setVisible(on)
+        self.side_box.setVisible(on and self._clean_on)
         self.pill_bar.setVisible(not on)
         self.sb_btn.setChecked(on)
         self.sidebar.reset()
@@ -6655,6 +6713,8 @@ class MainWindow(QMainWindow):
         return w
 
     def _build_summary(self) -> QWidget:
+        if theme.current_style == "clean":
+            return self._build_clean_summary()
         self.g: dict[str, QLabel] = {}
         inner = QWidget()
         v = QVBoxLayout(inner)
@@ -6815,11 +6875,16 @@ class MainWindow(QMainWindow):
         self.tabs.setCurrentIndex(self.tabs.indexOf(self.summary_page))
         self.tabs.currentChanged.connect(lambda _: self.refresh_details())
         self.tabs.currentChanged.connect(lambda _: [self._tab_icon(i) for i in range(len(self._tab_icons))])
+        self.tabs.currentChanged.connect(lambda _: self._clean_tabs())
+        self._build_tab_more()
         lay.addWidget(self.tabs)
         return box
 
     def _tab_icon(self, i: int):
         """Pill tabs: the selected one is a blue pill, so its icon turns white."""
+        if theme.current_style == "clean":             # words only
+            self.tabs.setTabIcon(i, QIcon())
+            return
         on = i == self.tabs.currentIndex()
         self.tabs.setTabIcon(i, qta.icon(self._tab_icons[i], color=(C["primary"] if theme.current_style == "material" else "#ffffff") if on else C["secondary"]))
 
@@ -6906,11 +6971,13 @@ class MainWindow(QMainWindow):
         self._had_dl = any(r.state in ("downloading", "metadata") for r in self.model.rows)
         if kind == "none":
             self.power_pill.hide()
+            self._fit_toolbar()
             if self._countdown is not None:
                 self._countdown.close()
         else:
             self.power_pill.setText(t("pw_pill_" + kind))
             self.power_pill.show()
+            self._fit_toolbar()
             self.log_event("system", t("pw_armed", t("pw_" + kind)))
 
     def _tick_extras(self, rows, down: int, up: int):
@@ -7074,6 +7141,7 @@ class MainWindow(QMainWindow):
             self.update_info = val
             self.update_pill.setText(t("upd_available", val["version"]))
             self.update_pill.show()
+            self._fit_toolbar()
             self.log_event("system", t("upd_available", val["version"]))
             if manual:
                 self.show_update()
@@ -7802,7 +7870,12 @@ class MainWindow(QMainWindow):
             return bytes(ba.toBase64()).decode()
         self.cfg["ui_state"] = {
             "geometry": b64(self.saveGeometry()),
-            "header": b64(self._card_saved if self._card_on and self._card_saved is not None else self.table.horizontalHeader().saveState()),
+            "header": b64(self._card_saved if self._card_on and self._card_saved is not None
+                          else self._clean_table_saved if self._clean_on and self._clean_table_saved is not None
+                          else self.table.horizontalHeader().saveState()),
+            "clean_header": b64(self.table.horizontalHeader().saveState() if self._clean_on
+                                else self._clean_table if self._clean_table is not None else QByteArray()),
+            "side_splitter": b64(self.side_split.saveState()),
             "columns": len(COLS),
             "splitter": b64(self.split.saveState()),
             "tab": self.tabs.currentIndex(),
@@ -7826,8 +7899,12 @@ class MainWindow(QMainWindow):
             self.table.horizontalHeader().restoreState(ba("header"))
             if self.table.horizontalHeader().sortIndicatorSection() < 0:     # saved before "#" order existed
                 self.table.sortByColumn(C_QUEUE, Qt.AscendingOrder)
-        if ba("splitter") is not None:
-            self.split.restoreState(ba("splitter"))
+        if ba("clean_header") is not None and st.get("columns") == len(COLS):
+            self._clean_table = ba("clean_header")
+        if ba("side_splitter") is not None:
+            self.side_split.restoreState(ba("side_splitter"))
+        if ba("splitter") is not None and self.split.restoreState(ba("splitter")):
+            self._split_restored = self.split.orientation()
         if ba("files_header") is not None:
             self.files_tbl.header().restoreState(ba("files_header"))
         if ba("trackers_header") is not None and st.get("trackers_columns") == len(widgets.TrackersView.COLS):
@@ -7859,7 +7936,8 @@ class MainWindow(QMainWindow):
             m.addAction(icon("fa6s.left-right"), t("cols_fit"), lambda: self.table.resizeColumnToContents(col))
         m.addAction(icon("fa6s.arrows-left-right-to-line"), t("cols_fit_all"), lambda: [
             self.table.resizeColumnToContents(c) for c in range(len(COLS)) if c != C_NAME and not hh.isSectionHidden(c)])
-        m.addAction(icon("fa6s.rotate-left"), t("cols_reset"), lambda: (hh.restoreState(self._default_header), self._fit_name()))
+        m.addAction(icon("fa6s.rotate-left"), t("cols_reset"), lambda: (
+            self._clean_default_columns() if self._clean_on else hh.restoreState(self._default_header), self._fit_name()))
         m.addAction(icon("fa6s.arrow-down-wide-short"), t("cols_unsort"), self._reset_sort)
         m.addSeparator()
         a = m.addAction(icon("fa6s.bars"), t("compact_menu") + "\tCtrl+Shift+L")
@@ -8319,6 +8397,7 @@ class MainWindow(QMainWindow):
         parts = [t("subtitle"), t("meta_version", VERSION), t("meta_port", self.engine.ses.listen_port()), dht]
         if config.is_portable():
             parts.insert(2, t("meta_portable"))
+        base = len(parts)                        # everything after it is a notice, not a fact
         if self.engine.bans:
             parts.append(f'<a href="bans" style="color:{C.get("head_link", C["secondary"])};text-decoration:none">'
                          f'{t("meta_bans", len(self.engine.bans))}</a>')
@@ -8334,6 +8413,9 @@ class MainWindow(QMainWindow):
             else:
                 parts.append(f'<span style="color:{C["danger"]}">&#9888; {t("meta_vpn_down", bind)}</span>')
         self.meta.setText(dot.join(parts))
+        if self._clean_on:
+            self.sb_note.setText(dot.join(parts[len(parts) - extra:] if (extra := len(parts) - base) else []))
+            self.speed_strip.show_speed(self.g_hist, down, up)
         self.tray.setToolTip(f"{APP_TITLE}\n↓ {fmt_size(down)}/s  ↑ {fmt_size(up)}/s")
         self.refresh_details()
 
@@ -8350,7 +8432,10 @@ class MainWindow(QMainWindow):
         if row is None:
             for lab in self.g.values():
                 lab.setText("—")
-            self.sum_speed.setText("—")
+            self.sum_speed.setText("" if self._clean_on else "—")
+            if self._clean_on:
+                self.g["gen_name"].setText(t("cl_pick"))
+                self.sum_graph.set_series(deque(), deque())
             self.sum_states.set_states([], False)
             self.sum_avail.set_avail([])
             self.sum_have.setText("")
@@ -8387,7 +8472,8 @@ class MainWindow(QMainWindow):
         hist = self.t_hist.get(row.key)
         if hist:
             self.sum_graph.set_series(*hist)
-        self.sum_speed.setText(f"↓ {fmt_size(row.down_rate)}/s   ↑ {fmt_size(row.up_rate)}/s")
+        self.sum_speed.setText(self._speed_html(fmt_size(row.down_rate), fmt_size(row.up_rate)) if self._clean_on else
+                               f"↓ {fmt_size(row.down_rate)}/s   ↑ {fmt_size(row.up_rate)}/s")
         states = pm.get("states", [])
         self.sum_states.set_states(states, row.progress >= 1.0)
         self.sum_avail.set_avail(pm.get("avail", []))
@@ -8444,6 +8530,10 @@ class MainWindow(QMainWindow):
             if lab.text() != v:
                 lab.setText(v)
                 lab.setToolTip(v if len(v) > 30 else "")
+        if self._clean_on:                     # a narrow column: no bytes, the current speeds are on top already
+            self.g["gen_size"].setText(fmt_size(row.size))
+            self.g["gen_dl_speed"].setText(fmt_size(avg_dl) + "/s")
+            self.g["gen_ul_speed"].setText(fmt_size(avg_ul) + "/s")
         self.g["gen_error"].setStyleSheet(f"color:{C['danger']};" if row.error else "")
 
     def _seed_limits_text(self, key: str) -> str:
@@ -8702,10 +8792,10 @@ class MainWindow(QMainWindow):
         super().resizeEvent(e)
         if hasattr(self, "toasts"):
             self.toasts.layout()
-        self._fit_toolbar()
 
     def showEvent(self, e):
         super().showEvent(e)
+        self._place_details()
         self._fit_toolbar()                      # the real font sizes are known only now
         QTimer.singleShot(0, self._place_material_overlays)   # and so is which floating buttons are visible
 

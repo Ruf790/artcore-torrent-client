@@ -4,7 +4,7 @@ from PySide6.QtWidgets import QPushButton
 
 from artcore import theme, ui
 
-LOOKS = ("site", "soft", "vivid", "muted", "fluent", "red")
+LOOKS = ("clean", "site", "soft", "vivid", "muted", "fluent", "red")
 
 
 @pytest.mark.parametrize("style", LOOKS)

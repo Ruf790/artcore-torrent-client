@@ -21,7 +21,7 @@ DEFAULTS = {
     "minimize_to_tray": True,
     "language":         "ru",
     "theme":            "system",   # system | light | dark
-    "ui_style":         "soft",     # muted (gray, like the site) | soft | vivid
+    "ui_style":         "clean",    # clean | site | soft | vivid | muted | fluent | material | red
     "mica":             True,       # Windows 11 style: Mica backdrop (Windows 11 only, needs a restart)
     "name_icon":        "state",    # name-column icon: state (BitComet arrows) | type (file kind)
     "progress_style":   "classic",  # classic (flat, like qBittorrent) | rounded (pill with gradient)
@@ -92,6 +92,7 @@ DEFAULTS = {
     "export_done_dir":  "",         # … of every finished download here
     "delete_to_trash":  True,       # 1.0.65: "delete downloaded files too" → the Recycle Bin, not for good
     "kpi_mode":         "line",     # 1.0.65: tiles above the list: line (one low row) | big | off
+    "clean_strip":      False,      # 1.0.67: Clean look: the speed graph over the list
     "details_panel":    True,       # 1.0.65: the panel below the list (F4)
     "export_drop":      True,       # removing a torrent from the client also deletes its copies there
     # Settings → Advanced → Disk & cache (libtorrent defaults)

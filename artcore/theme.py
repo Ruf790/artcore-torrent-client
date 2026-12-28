@@ -45,7 +45,7 @@ current: dict = dict(PALETTES["light"])
 current_name = "light"
 current_style = "soft"        # muted (gray) | soft (coloured accents) | vivid (gradients) | site (like the site's profile page)
                               # | fluent (Windows 11) | material (Android Material look: teal, flat, underlined tabs)
-STYLES = ("muted", "soft", "vivid", "site", "fluent", "material", "red")
+STYLES = ("clean", "muted", "soft", "vivid", "site", "fluent", "material", "red")
 
 # ArtCore Red: the colours of ArtCore Music Mobile (red bar, white list, pale rose selection)
 RED_MAIN, RED_DEEP = "#D7263D", "#A5132A"
@@ -60,6 +60,23 @@ RED = {
              "border_soft": "#20232A", "muted_subtle": "#1C1F26",
              "primary": RED_MAIN, "primary_hover": "#E8475C", "primary_subtle": "#2E161B", "primary_text": "#FF6B7E",
              "selection": "#2E161B", "success": "#2BC47E", "success_text": "#2BC47E", "success_subtle": "#14301F"},
+}
+# Clean: white list, gray filter column, thin lines, one accent (dark: graphite)
+CLEAN = {
+    "light": {"page_bg": "#f6f7f9", "body_bg": "#ffffff", "body": "#1c2230", "emphasis": "#111827",
+              "secondary": "#667085", "tertiary_bg": "#eef0f4", "secondary_bg": "#e9ecf1", "border": "#e3e6ec",
+              "border_soft": "#eceef2", "muted_subtle": "#f4f5f8", "track": "#e6e9ef",
+              "primary": "#2563eb", "primary_hover": "#1d4fd7", "primary_subtle": "#e8effe", "primary_text": "#2563eb",
+              "selection": "#e8effe", "success": "#15935f", "success_text": "#0f7a4e", "success_subtle": "#dff5ea",
+              "danger": "#d63b4b", "danger_text": "#c22f3f", "danger_subtle": "#fdeaec",
+              "warning": "#e5a50a", "warning_text": "#946200", "warning_subtle": "#fdf3d7", "purple": "#7c5ce6"},
+    "dark": {"page_bg": "#12151b", "body_bg": "#1a1e26", "body": "#dfe3eb", "emphasis": "#ffffff",
+             "secondary": "#8c95a6", "tertiary_bg": "#252a35", "secondary_bg": "#2b313d", "border": "#2a303c",
+             "border_soft": "#232833", "muted_subtle": "#1f242e", "track": "#2f3643",
+             "primary": "#3b82f6", "primary_hover": "#5a96f8", "primary_subtle": "#1f2c44", "primary_text": "#6aa5ff",
+             "selection": "#1f2c44", "success": "#34d399", "success_text": "#34d399", "success_subtle": "#14322a",
+             "danger": "#f0616f", "danger_text": "#ff8a95", "danger_subtle": "#3a1c22",
+             "warning": "#fbbf24", "warning_text": "#fbc94a", "warning_subtle": "#38300f", "purple": "#a78bfa"},
 }
 mica_wanted = False    # Settings → "Mica" on and Windows 11
 mica_window = False    # the main window was created translucent (only at start-up)
@@ -221,7 +238,9 @@ def apply(app: QApplication, mode: str, style: str | None = None, mica: bool | N
         c.update(MATERIAL[current_name])
     if current_style == "red":
         c.update(RED[current_name])
-    TITLE_FONT = FLUENT_TITLE if current_style in ("fluent", "material") else _OSWALD
+    if current_style == "clean":
+        c.update(CLEAN[current_name])
+    TITLE_FONT = FLUENT_TITLE if current_style in ("fluent", "material", "clean") else _OSWALD
     if current_style == "fluent":
         _fluent_colours(c, dark)
     # icon colours that depend on the style (looked up by key like any palette colour)
@@ -230,7 +249,7 @@ def apply(app: QApplication, mode: str, style: str | None = None, mica: bool | N
     c["ic_add"] = "#ffffff"
     c["head_ic"] = "#ffffff" if current_style == "vivid" else c["secondary"]
     c["head_logo"] = "#ffffff" if colourful else c["primary_text"]
-    c["tool_ic"] = c["head_ic"]              # icon buttons by the search field (not on the head card)
+    c["tool_ic"] = c["secondary"]            # icon buttons by the search field (not on the head card)
     c["head_quit"] = c["danger"]
     c["head_link"] = c["secondary"]
     c["head_ok"] = c["success"]
@@ -488,6 +507,8 @@ QLabel#kpiIco[tone="{tone}"] {{ background: {c[fam + '_subtle']}; border-radius:
         out += material_qss(c, dark)
     if current_style == "red":
         out += red_qss(c, dark)
+    if current_style == "clean":
+        out += clean_qss(c, dark)
     if current_style == "vivid":
         out += """
 QFrame#headCard { border: none; border-radius: 14px;
@@ -495,7 +516,7 @@ QFrame#headCard { border: none; border-radius: 14px;
 QFrame#headCard QLabel#title { color: #ffffff; }
 QFrame#headCard QLabel#meta { color: rgba(255,255,255,210); }
 QFrame#headCard QLabel#headIcon { background: rgba(255,255,255,46); }
-QFrame#headCard QToolButton#iconBtn { background: rgba(255,255,255,38); }
+QFrame#headCard QToolButton#iconBtn { background: rgba(255,255,255,38); color: #ffffff; }
 QFrame#headCard QToolButton#iconBtn:hover { background: rgba(255,255,255,80); }
 """
         for tone, (a, b) in GRADIENTS.items():
@@ -735,6 +756,62 @@ QMenu {{ border-radius: 4px; }}
 QMenu::item {{ border-radius: 0; }}
 QMenu::item:selected {{ background: {c['primary_subtle']}; color: {c['primary_text']}; }}
 QToolButton#sbItem:hover {{ background: {c['primary_subtle']}; color: {c['primary_text']}; }}
+"""
+
+
+def clean_qss(c: dict, dark: bool) -> str:
+    """Clean: flat areas divided by thin lines instead of cards, 9 px buttons without borders."""
+    text = c["primary_text"]
+    return f"""
+* {{ font-family: "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Arial; font-size: 10pt; }}
+QWidget#mainBox {{ background: {c['body_bg']}; }}
+QFrame#cleanSide {{ background: {c['page_bg']}; border: none; border-right: 1px solid {c['border']}; }}
+QLabel#cleanLogo {{ background: {c['primary']}; border-radius: 9px; }}
+QLabel#cleanTitle {{ font-size: 11.5pt; font-weight: 700; color: {c['emphasis']}; }}
+QWidget#mainBox QFrame#card {{ background: {c['body_bg']}; border: none; border-top: 1px solid {c['border']};
+    border-radius: 0; }}
+QWidget#mainBox QFrame#card[part="details"] {{ border-left: 1px solid {c['border']}; }}
+QFrame#speedStrip {{ background: {c['body_bg']}; border: none; border-top: 1px solid {c['border']}; }}
+QLabel#stripDown, QLabel#stripUp {{ font-size: 16pt; font-weight: 700; color: {text}; }}
+QLabel#stripUp {{ color: {c['success_text'] if dark else c['success']}; }}
+
+QPushButton {{ background: {c['tertiary_bg']}; border: 1px solid transparent; border-radius: 9px; padding: 7px 13px; }}
+QPushButton[bare="true"] {{ padding: 7px 10px; }}
+QPushButton:hover {{ background: {c['secondary_bg']}; border-color: transparent; }}
+QPushButton:pressed {{ background: {c['border']}; }}
+QPushButton:disabled {{ background: {c['muted_subtle']}; color: {c['secondary']}; }}
+QPushButton#primary {{ background: {c['primary']}; color: #ffffff; border-color: {c['primary']}; }}
+QPushButton#primary:hover {{ background: {c['primary_hover']}; }}
+QPushButton#danger {{ color: {c['danger_text']}; }}
+QPushButton#danger:hover {{ background: {c['danger_subtle']}; border-color: transparent; }}
+QPushButton#pill {{ border-radius: 8px; background: transparent; padding: 5px 8px; }}
+QPushButton#pill:checked {{ background: {c['selection']}; color: {text}; }}
+QToolButton#iconBtn {{ background: transparent; border-radius: 9px; }}
+QToolButton#iconBtn:hover {{ background: {c['tertiary_bg']}; }}
+QToolButton#iconBtn::menu-indicator {{ image: none; width: 0; }}
+QLineEdit#search {{ background: {c['tertiary_bg']}; border: 1px solid transparent; border-radius: 9px; padding: 6px 10px; }}
+QLineEdit#search:focus {{ background: {c['body_bg']}; border-color: {c['primary']}; }}
+
+QHeaderView::section {{ padding: 9px 6px; font-size: 9pt; border-bottom: 1px solid {c['border_soft']}; }}
+QTreeWidget#sidebar {{ background: transparent; border: none; padding: 0; }}
+QTreeWidget#sidebar::item, QTreeWidget#sidebar::item:hover {{ background: transparent; }}
+
+QTabWidget#pillTabs::pane {{ border-top: 1px solid {c['border_soft']}; }}
+QTabWidget#pillTabs QTabBar::tab, QTabWidget#pillTabs QTabBar::tab:first {{ background: transparent; border: none;
+    border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 2px 7px 2px; margin: 0 8px; font-weight: 600; }}
+QTabWidget#pillTabs QTabBar::tab:hover {{ background: transparent; color: {c['emphasis']}; }}
+QTabWidget#pillTabs QTabBar::tab:selected {{ background: transparent; color: {text}; border-bottom: 2px solid {c['primary']}; }}
+QScrollArea, QScrollArea > QWidget > QWidget {{ background: {c['body_bg']}; }}
+QDialog QScrollArea, QDialog QScrollArea > QWidget > QWidget {{ background: transparent; }}
+QWidget#mainBox QTreeView, QWidget#mainBox QTableView {{ border: none; }}
+QLabel#cleanName {{ font-size: 11.5pt; font-weight: 700; color: {c['emphasis']}; }}
+QLabel#cleanSection {{ font-size: 10pt; font-weight: 700; color: {c['emphasis']}; padding-top: 12px; }}
+QLabel#rowLbl, QLabel#rowVal {{ font-size: 9.5pt; }}
+QSplitter::handle {{ background: transparent; }}
+
+QStatusBar {{ background: {c['page_bg']}; }}
+QToolButton#sbItem {{ border-left: none; border-radius: 6px; margin: 2px 0; }}
+QLabel#sbNote {{ font-size: 8.5pt; color: {c['secondary']}; padding-left: 10px; }}
 """
 
 
