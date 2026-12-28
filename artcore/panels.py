@@ -51,6 +51,7 @@ SIDEBAR_STATES = {
 TRACKER_ERR = "\x00err"       # pseudo tracker: torrents whose trackers all fail
 ROLE_KEY = Qt.UserRole
 ROLE_SECTION = Qt.UserRole + 1
+ROLE_ICON = Qt.UserRole + 3      # (icon, colour) for the Clean look, which paints the row itself
 ROLE_SUB = Qt.UserRole + 2       # second, small grey line (tracker totals)
 
 
@@ -69,12 +70,17 @@ class _SubLineDelegate(QStyledItemDelegate):
 
     def sizeHint(self, option, index):
         sz = super().sizeHint(option, index)
+        if theme.current_style == "clean":
+            sz.setHeight(34 if not index.parent().isValid() else 30)
         if self._sub(index):
             sz.setHeight(sz.height() + QFontMetrics(self._small(option.font)).height())
         return sz
 
     def paint(self, painter, option, index):
         sub = self._sub(index)
+        if theme.current_style == "clean":
+            from .clean import paint_side_row
+            return paint_side_row(painter, option, index, sub, self._small(option.font))
         if not sub:
             return super().paint(painter, option, index)
         widget = option.widget
@@ -143,7 +149,6 @@ class FilterSidebar(QTreeWidget):
             top = QTreeWidgetItem([t("sb_sec_" + sec), ""])
             top.setData(0, ROLE_SECTION, sec)
             top.setFlags(Qt.ItemIsEnabled)
-            f = QFont(theme.TITLE_FONT, 10); f.setWeight(QFont.DemiBold); top.setFont(0, f)
             self.addTopLevelItem(top)
             top.setExpanded(True)
             self.tops[sec] = top
@@ -158,6 +163,7 @@ class FilterSidebar(QTreeWidget):
             top = self.tops[sec]
             top.setIcon(0, widgets.icon(ic, col))
             top.setForeground(0, QColor(C["emphasis"]))
+            f = QFont(theme.TITLE_FONT, 10); f.setWeight(QFont.DemiBold); top.setFont(0, f)
         self._style()
 
     # ── content ────────────────────────────────────────────────
@@ -172,6 +178,7 @@ class FilterSidebar(QTreeWidget):
                 it.setData(0, ROLE_KEY, key)
                 it.setData(0, ROLE_SECTION, sec)
                 it.setIcon(0, widgets.icon(ic, col))
+                it.setData(0, ROLE_ICON, (ic, col))
                 it.setToolTip(0, label)
                 it.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
                 top.addChild(it)
@@ -194,6 +201,10 @@ class FilterSidebar(QTreeWidget):
         st = [e for e in st if e[4] or e[0] in ("all", "downloading", "seeding", "completed", "running",
                                                  "stopped", "active", "inactive", "error")
               or e[0] == self.active["status"]]
+        clean = theme.current_style == "clean"
+        if clean:                     # a shorter list: the empty secondary states only appear when they are needed
+            st = [e for e in st if e[4] or e[0] in ("all", "downloading", "seeding", "completed", "error")
+                  or e[0] == self.active["status"]]
         self._sync("status", st)
 
         used_cats = {r.category for r in rows if r.category}
@@ -208,6 +219,8 @@ class FilterSidebar(QTreeWidget):
         self._sync("tag", [("", t("sb_all"), "fa6s.layer-group", "primary", len(rows)),
                            (NO_TAG, t("tags_none"), "fa6s.hashtag", "secondary", sum(1 for r in rows if not r.tags))]
                    + [(g, g, "fa6s.hashtag", "teal", sum(1 for r in rows if g in r.tags)) for g in tg])
+
+        self.tops["tag"].setHidden(clean and not tg and not self.active["tag"])
 
         hosts: dict[str, int] = {}
         for r in rows:
